@@ -1,0 +1,38 @@
+{
+  "name": "variant_explorer",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Client-side rare-disease variant explorer for cohort_analysis outputs with CVARENC1 decryption and GADO prioritization",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "audit:licenses": "node scripts/audit_licenses.mjs"
+  },
+  "dependencies": {
+    "hash-wasm": "^4.13.0",
+    "hyparquet": "^1.33.1",
+    "hyparquet-compressors": "^1.1.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "@playwright/test": "^1.50.0",
+    "jsdom": "^26.1.0",
+    "playwright": "^1.50.0",
+    "typescript": "^5.7.0",
+    "vite": "^7.0.0",
+    "vitest": "^3.2.0"
+  }
+}

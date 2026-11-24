@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { GadoTableData, InfoColumnMeta, SavedVariantEntry, VariantRow } from '../types/variant';
 import { compareChrom, formatGenotypesSummary } from '../lib/genotypes';
-import { matchGadoForRow } from '../lib/gado';
+import { formatGadoZscore, matchGadoForRow } from '../lib/gado';
 import { buildIgvSessionXml, serializeVariantsTable, triggerTextDownload } from '../lib/export';
 
 interface VariantTableProps {
@@ -259,7 +259,7 @@ export const VariantTable: React.FC<VariantTableProps> = ({
                         <td className="mono-small">
                           {gado ? (
                             <>
-                              Z:{gado.zscore?.toFixed(2) ?? '—'} R:{gado.rank ?? '—'}
+                              Z:{formatGadoZscore(gado.zscore)} R:{gado.rank ?? '—'}
                             </>
                           ) : (
                             '—'

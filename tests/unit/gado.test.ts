@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatGadoZscore,
   matchGadoForRow,
   parseGadoFolderFiles,
   parseGadoHeaders,
@@ -83,5 +84,60 @@ describe('GADO integration (folder mode & single-table configurable FID mode)', 
     const hit = matchGadoForRow(row, parsed);
     expect(hit?.zscore).toBe(6.25);
     expect(hit?.harmonizedHgnc).toBe('NEW_OFFICIAL');
+  });
+
+  it('formats GADO Z-scores preserving 2..4 decimal places without extra trailing zeros', () => {
+    expect(formatGadoZscore(6.1)).toBe('6.10');
+    expect(formatGadoZscore(0)).toBe('0.00');
+    expect(formatGadoZscore(-0)).toBe('0.00');
+    expect(formatGadoZscore(10.25)).toBe('10.25');
+    expect(formatGadoZscore(4.125)).toBe('4.125');
+    expect(formatGadoZscore(-2.456)).toBe('-2.456');
+    expect(formatGadoZscore(1.2345)).toBe('1.2345');
+    expect(formatGadoZscore(1.23456)).toBe('1.2346');
+    expect(formatGadoZscore(null)).toBe('—');
+    expect(formatGadoZscore(Number.NaN)).toBe('—');
+  });
+
+  it('warns clearly on missing families and rejects colliding or malformed single-table inputs', () => {
+    const missingFidRes = parseGadoSingleTable(
+      'PedigreeID\tEnsg\tHgnc\tZscore\tRank\nFAM_OTHER\tENSG1\tSCN1A\t9.9\t1\n',
+      'other.tsv',
+      { familyIdCol: 'PedigreeID', hgncCol: 'Hgnc', ensgCol: 'Ensg', zscoreCol: 'Zscore', rankCol: 'Rank' },
+      ['FAM_X']
+    );
+    expect(missingFidRes.warnings.join(' ')).toMatch(/not found/i);
+    expect(missingFidRes.warnings.join(' ')).toMatch(/no matching families found/i);
+
+    const collideRes = parseGadoSingleTable(
+      'Gene\tFoo\nSCN1A\tbar\n',
+      'missing_cols.tsv',
+      { familyIdCol: 'Gene', hgncCol: 'Gene', ensgCol: '', zscoreCol: '', rankCol: '' },
+      ['FAM_MAL']
+    );
+    expect(collideRes.entriesByFamily.size).toBe(0);
+    expect(collideRes.warnings.join(' ')).toMatch(/cannot be the same/i);
+
+    const collideWithEnsgRes = parseGadoSingleTable(
+      'Gene\tEnsg\tZscore\nFAM_MAL\tENSG1\t5.0\n',
+      'collide_ensg.tsv',
+      { familyIdCol: 'Gene', hgncCol: 'Gene', ensgCol: 'Ensg', zscoreCol: 'Zscore', rankCol: '' },
+      ['FAM_MAL']
+    );
+    expect(collideWithEnsgRes.entriesByFamily.size).toBe(0);
+    expect(collideWithEnsgRes.warnings.join(' ')).toMatch(/cannot be the same/i);
+
+    const missingScoreRankRes = parseGadoSingleTable(
+      'PedigreeID\tGene\tOther\nFAM_MAL\tSCN1A\tbar\n',
+      'no_score_rank.tsv',
+      { familyIdCol: 'PedigreeID', hgncCol: 'Gene', ensgCol: '', zscoreCol: '', rankCol: '' },
+      ['FAM_MAL']
+    );
+    expect(missingScoreRankRes.entriesByFamily.size).toBe(0);
+    expect(missingScoreRankRes.warnings.join(' ')).toMatch(/Z-score or Rank/i);
+
+    const garbage = parseGadoHeaders('@@@not-a-tsv@@@\n');
+    expect(garbage.headers.length).toBeLessThan(2);
+    expect(garbage.previewRows.length).toBe(0);
   });
 });

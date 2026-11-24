@@ -53,6 +53,14 @@ export function parseGadoNumber(raw: string | undefined, delimiter: string): num
   return Number.isFinite(num) ? num : null;
 }
 
+export function formatGadoZscore(z: number | null): string {
+  if (z === null || !Number.isFinite(z)) return '—';
+  const normalized = z === 0 ? 0 : z;
+  const fixed4 = normalized.toFixed(4);
+  const trimmed = fixed4.replace(/(\.\d{2}\d*?)0+$/, '$1');
+  return trimmed === '-0.00' ? '0.00' : trimmed;
+}
+
 export function detectTableDelimiter(text: string): '\t' | ',' {
   const firstNonEmpty = text
     .split(/\r?\n/)
@@ -285,7 +293,7 @@ export function parseGadoFolderFiles(
     const stem = stripGadoFilenameStem(file.name);
     const resolvedFid = stemToFamily.get(stem) ?? stemToFamily.get(stem.toLowerCase()) ?? stem;
     if (knownFamilyIds.length > 0 && !knownFamilyIds.includes(resolvedFid)) {
-      warnings.push(`File "${file.name}" mapped to family "${resolvedFid}" (not in currently loaded Parquet families).`);
+      warnings.push(`File "${file.name}" mapped to family "${resolvedFid}" (not found in currently loaded Parquet families).`);
     }
 
     const idxHgnc = suggestedMapping.hgncCol ? headers.indexOf(suggestedMapping.hgncCol) : -1;
@@ -336,6 +344,14 @@ export function parseGadoSingleTable(
   const { delimiter, headers } = parseGadoHeaders(text);
   const rawByFamily = new Map<string, GadoGeneEntry[]>();
 
+  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (headers.length < 2 || lines.length < 2) {
+    warnings.push(
+      'Invalid or malformed GADO table: expected at least 2 columns and 1 data row.'
+    );
+    return finalizeGadoTableData('single_table', rawByFamily, warnings, [fileName], hgncMap);
+  }
+
   const idxFid = mapping.familyIdCol ? headers.indexOf(mapping.familyIdCol) : -1;
   const idxHgnc = mapping.hgncCol ? headers.indexOf(mapping.hgncCol) : -1;
   const idxEnsg = mapping.ensgCol ? headers.indexOf(mapping.ensgCol) : -1;
@@ -350,8 +366,17 @@ export function parseGadoSingleTable(
     warnings.push('At least one of Hgnc or Ensg column must be mapped.');
     return finalizeGadoTableData('single_table', rawByFamily, warnings, [fileName], hgncMap);
   }
+  if (idxFid === idxHgnc || idxFid === idxEnsg) {
+    warnings.push(
+      `Invalid column mapping: Family ID column "${mapping.familyIdCol}" cannot be the same as a gene column.`
+    );
+    return finalizeGadoTableData('single_table', rawByFamily, warnings, [fileName], hgncMap);
+  }
+  if (idxZ < 0 && idxRank < 0) {
+    warnings.push('Invalid GADO table: missing required Z-score or Rank column.');
+    return finalizeGadoTableData('single_table', rawByFamily, warnings, [fileName], hgncMap);
+  }
 
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
   const unknownFids = new Set<string>();
 
   for (let i = 1; i < lines.length; i++) {
@@ -385,8 +410,10 @@ export function parseGadoSingleTable(
   }
 
   if (unknownFids.size > 0) {
+    const matchedCount = [...rawByFamily.keys()].filter((fid) => knownFamilyIds.includes(fid)).length;
+    const matchNote = matchedCount === 0 ? ' (no matching families found)' : '';
     warnings.push(
-      `GADO table includes family IDs not present in loaded Parquet files: ${[...unknownFids].slice(0, 5).join(', ')}`
+      `GADO table includes family IDs not found in loaded Parquet files${matchNote}: ${[...unknownFids].slice(0, 5).join(', ')}`
     );
   }
 

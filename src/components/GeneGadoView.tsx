@@ -6,6 +6,7 @@ import {
   VariantRow,
 } from '../types/variant';
 import {
+  formatGadoZscore,
   HgncSymbolMap,
   matchGadoForRow,
   parseGadoFolderFiles,
@@ -64,6 +65,7 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
 
   // Custom gene list input
   const [customGeneInput, setCustomGeneInput] = useState('');
+  const [gadoError, setGadoError] = useState<string | null>(null);
 
   useEffect(() => {
     if (gadoFolderRef.current) {
@@ -74,25 +76,58 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
 
   const handleFolderOrMultiFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
+    setGadoError(null);
     const files: Array<{ name: string; content: string }> = [];
     for (const f of Array.from(fileList)) {
       files.push({ name: f.name, content: await f.text() });
     }
     const parsed = parseGadoFolderFiles(files, knownFamilyIds, hgncMap);
+    if (parsed.entriesByFamily.size === 0) {
+      onSetGadoData(null);
+      setGadoError(
+        parsed.warnings.length > 0
+          ? parsed.warnings.join(' | ')
+          : 'Invalid or malformed GADO files: no valid gene entries found.'
+      );
+      return;
+    }
     onSetGadoData(parsed);
   };
 
   const handleSingleTableUpload = async (file: File | undefined) => {
     if (!file) return;
+    setGadoError(null);
     const text = await file.text();
     const { headers, suggestedMapping, previewRows } = parseGadoHeaders(text);
+    if (headers.length < 2 || previewRows.length === 0) {
+      setSingleText('');
+      setSingleFileName(file.name);
+      setSingleHeaders([]);
+      setSinglePreview([]);
+      setMapping({ familyIdCol: '', hgncCol: '', ensgCol: '', zscoreCol: '', rankCol: '' });
+      onSetGadoData(null);
+      setGadoError(
+        'Invalid or malformed GADO table: expected at least 2 tab/comma-separated columns and 1 data row.'
+      );
+      return;
+    }
     setSingleText(text);
     setSingleFileName(file.name);
     setSingleHeaders(headers);
     setSinglePreview(previewRows);
     setMapping(suggestedMapping);
-    // Auto-apply immediately if Family ID + (Hgnc or Ensg) detected
-    if (suggestedMapping.familyIdCol && (suggestedMapping.hgncCol || suggestedMapping.ensgCol)) {
+    // Auto-apply immediately if Family ID + distinct (Hgnc or Ensg) + (Zscore or Rank) detected
+    const hasDistinctHgnc = Boolean(
+      suggestedMapping.hgncCol && suggestedMapping.hgncCol !== suggestedMapping.familyIdCol
+    );
+    const hasDistinctEnsg = Boolean(
+      suggestedMapping.ensgCol && suggestedMapping.ensgCol !== suggestedMapping.familyIdCol
+    );
+    if (
+      suggestedMapping.familyIdCol &&
+      (hasDistinctHgnc || hasDistinctEnsg) &&
+      (suggestedMapping.zscoreCol || suggestedMapping.rankCol)
+    ) {
       const parsed = parseGadoSingleTable(
         text,
         file.name,
@@ -100,12 +135,39 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
         knownFamilyIds,
         hgncMap
       );
+      if (parsed.entriesByFamily.size === 0) {
+        onSetGadoData(null);
+        setGadoError(
+          parsed.warnings.length > 0
+            ? parsed.warnings.join(' | ')
+            : 'Invalid or malformed GADO table: no valid gene entries could be parsed.'
+        );
+        return;
+      }
       onSetGadoData(parsed);
     }
   };
 
   const applySingleMapping = () => {
     if (!singleText) return;
+    setGadoError(null);
+    if (!mapping.familyIdCol) {
+      onSetGadoData(null);
+      setGadoError('Invalid GADO column mapping: please select a Family ID column.');
+      return;
+    }
+    if (!mapping.hgncCol && !mapping.ensgCol) {
+      onSetGadoData(null);
+      setGadoError('Invalid GADO column mapping: select at least one gene column (Hgnc or Ensg).');
+      return;
+    }
+    if (mapping.familyIdCol === mapping.hgncCol || mapping.familyIdCol === mapping.ensgCol) {
+      onSetGadoData(null);
+      setGadoError(
+        `Invalid GADO column mapping: Family ID column "${mapping.familyIdCol}" cannot be the same as a gene column.`
+      );
+      return;
+    }
     const parsed = parseGadoSingleTable(
       singleText,
       singleFileName,
@@ -113,6 +175,15 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
       knownFamilyIds,
       hgncMap
     );
+    if (parsed.entriesByFamily.size === 0) {
+      onSetGadoData(null);
+      setGadoError(
+        parsed.warnings.length > 0
+          ? parsed.warnings.join(' | ')
+          : 'Invalid or malformed GADO table: no valid gene entries could be parsed.'
+      );
+      return;
+    }
     onSetGadoData(parsed);
   };
 
@@ -312,7 +383,14 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
               />
             </label>
             {gadoData && (
-              <button type="button" className="btn-ghost" onClick={() => onSetGadoData(null)}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  setGadoError(null);
+                  onSetGadoData(null);
+                }}
+              >
                 Clear GADO
               </button>
             )}
@@ -474,6 +552,12 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
         </div>
       </div>
 
+      {gadoError && (
+        <p className="status-banner error" role="alert" data-testid="gado-error">
+          {gadoError}
+        </p>
+      )}
+
       {gadoData && (
         <div className="panel-card">
           <div className="toolbar-row">
@@ -481,12 +565,14 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
               <strong>GADO Status:</strong> Mode=<code>{gadoData.mode}</code> · Families loaded:{' '}
               <strong>{gadoData.entriesByFamily.size}</strong>
               {activeGado90 !== null && (
-                <span> · 90th percentile Z-score (gado90): {activeGado90.toFixed(2)}</span>
+                <span> · 90th percentile Z-score (gado90): {formatGadoZscore(activeGado90)}</span>
               )}
             </div>
           </div>
           {gadoData.warnings.length > 0 && (
-            <p className="status-banner warn">{gadoData.warnings.join(' | ')}</p>
+            <p className="status-banner warn" role="alert" data-testid="gado-warning">
+              Warning: {gadoData.warnings.join(' | ')}
+            </p>
           )}
           {gadoHistData.length > 0 && (
             <SimpleBarChart
@@ -610,7 +696,7 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
                       )}
                     </td>
                     <td>{g.maxImpact ?? '—'}</td>
-                    <td>{g.gadoZscore !== null ? g.gadoZscore.toFixed(2) : '—'}</td>
+                    <td>{g.gadoZscore !== null ? formatGadoZscore(g.gadoZscore) : '—'}</td>
                     <td>{g.gadoRank ?? '—'}</td>
                     <td>{g.gadoPerc !== null ? `${(g.gadoPerc * 100).toFixed(1)}%` : '—'}</td>
                   </tr>

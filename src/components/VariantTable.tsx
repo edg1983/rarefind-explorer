@@ -132,37 +132,37 @@ export const VariantTable: React.FC<VariantTableProps> = ({
               <thead>
                 <tr>
                   <th>Family</th>
-                  <th>
+                  <th aria-sort={sortKey === 'genomic' ? (sortAsc ? 'ascending' : 'descending') : 'none'}>
                     <button type="button" className="sort-btn" onClick={() => toggleSort('genomic')}>
                       Variant / Locus {sortKey === 'genomic' ? (sortAsc ? '▲' : '▼') : ''}
                     </button>
                   </th>
                   <th>Type</th>
-                  <th>
+                  <th aria-sort={sortKey === 'gene' ? (sortAsc ? 'ascending' : 'descending') : 'none'}>
                     <button type="button" className="sort-btn" onClick={() => toggleSort('gene')}>
                       Gene {sortKey === 'gene' ? (sortAsc ? '▲' : '▼') : ''}
                     </button>
                   </th>
                   <th>Provenance</th>
-                  <th>
+                  <th aria-sort={sortKey === 'impact' ? (sortAsc ? 'ascending' : 'descending') : 'none'}>
                     <button type="button" className="sort-btn" onClick={() => toggleSort('impact')}>
                       Consequence / Impact {sortKey === 'impact' ? (sortAsc ? '▲' : '▼') : ''}
                     </button>
                   </th>
                   <th>Inheritance</th>
-                  <th>
+                  <th aria-sort={sortKey === 'gq' ? (sortAsc ? 'ascending' : 'descending') : 'none'}>
                     <button type="button" className="sort-btn" onClick={() => toggleSort('gq')}>
                       Proband GQ/DP/AB {sortKey === 'gq' ? (sortAsc ? '▲' : '▼') : ''}
                     </button>
                   </th>
                   {gadoData && (
-                    <th>
+                    <th aria-sort={sortKey === 'gado_zscore' ? (sortAsc ? 'ascending' : 'descending') : 'none'}>
                       <button
                         type="button"
                         className="sort-btn"
                         onClick={() => toggleSort('gado_zscore')}
                       >
-                        GADO {sortKey === 'gado_zscore' ? (sortAsc ? '▲' : '▼') : ''}
+                        GADO Z-score {sortKey === 'gado_zscore' ? (sortAsc ? '▲' : '▼') : ''}
                       </button>
                     </th>
                   )}
@@ -185,7 +185,7 @@ export const VariantTable: React.FC<VariantTableProps> = ({
                     <tr key={row.rowKey} className={rowCls} data-testid="variant-row">
                       <td>{row.family_id}</td>
                       <td>
-                        <div className="mono-strong">{row.chrom}:{row.pos.toLocaleString()}</div>
+                        <div className="mono-strong">{row.chrom}:{row.pos}</div>
                         <div className="muted-small">
                           {row.source_type === 'sv'
                             ? `${row.sv_type ?? 'SV'} (${row.sv_len ?? row.end - row.pos} bp)`

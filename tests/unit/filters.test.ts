@@ -147,4 +147,75 @@ describe('Variant filtering engine', () => {
     expect(funnel[funnel.length - 1].total).toBe(2);
     expect(funnel[funnel.length - 1].structural).toBe(1);
   });
+
+  it('honors VCF boolean info_roh flag when rohOnly=true and minRohKb=0, and applies * BED fallback consistently', () => {
+    const rInfoRohCol = makeTestRow({
+      variant_id: 'v_info_roh_col',
+      chrom: 'chr11',
+      pos: 76850000,
+      end: 76850000,
+      infoColumns: { info_roh: true },
+      infoMap: { roh: true },
+    });
+    const rInfoUpperMap = makeTestRow({
+      variant_id: 'v_info_roh_upper',
+      chrom: 'chr12',
+      pos: 50000,
+      end: 50000,
+      infoColumns: {},
+      infoMap: { ROH: true },
+    });
+    const rNotRoh = makeTestRow({
+      variant_id: 'v_not_roh',
+      chrom: 'chr2',
+      pos: 166000000,
+      end: 166000000,
+      infoColumns: { info_roh: false },
+      infoMap: { roh: false },
+    });
+    const rBedFallback = makeTestRow({
+      variant_id: 'v_bed_star',
+      chrom: 'chr5',
+      pos: 10000,
+      end: 10000,
+      infoColumns: {},
+      infoMap: {},
+    });
+
+    const rows = [rInfoRohCol, rInfoUpperMap, rNotRoh, rBedFallback];
+
+    // With minRohKb = 0 and empty ROH intervals, info_roh / infoMap.ROH pass in both filterVariants & computeFilterFunnel
+    const fRohZero = createDefaultFilterState();
+    fRohZero.rohOnly = true;
+    fRohZero.minRohKb = 0;
+    expect(filterVariants(rows, fRohZero, baseCtx).map((r) => r.variant_id)).toEqual([
+      'v_info_roh_col',
+      'v_info_roh_upper',
+    ]);
+    const funnelZero = computeFilterFunnel(rows, fRohZero, baseCtx);
+    const rohStageZero = funnelZero.find((s) => s.stage === 'ROH');
+    expect(rohStageZero?.total).toBe(2);
+
+    // With minRohKb > 0 and no interval overlap, boolean flag alone does NOT bypass minRohKb
+    const fRohMinKb = createDefaultFilterState();
+    fRohMinKb.rohOnly = true;
+    fRohMinKb.minRohKb = 100;
+    expect(filterVariants(rows, fRohMinKb, baseCtx)).toEqual([]);
+    const funnelMinKb = computeFilterFunnel(rows, fRohMinKb, baseCtx);
+    const rohStageMinKb = funnelMinKb.find((s) => s.stage === 'ROH');
+    expect(rohStageMinKb?.total).toBe(0);
+
+    // Wildcard '*' BED fallback matches in both filterVariants and computeFilterFunnel
+    const ctxStarBed = {
+      ...baseCtx,
+      rohIntervalsByFamily: new Map([
+        ['*', [{ chrom: 'chr5', start: 1, end: 200000 }]],
+      ]),
+    };
+    expect(filterVariants(rows, fRohMinKb, ctxStarBed).map((r) => r.variant_id)).toEqual([
+      'v_bed_star',
+    ]);
+    const funnelStar = computeFilterFunnel(rows, fRohMinKb, ctxStarBed);
+    expect(funnelStar.find((s) => s.stage === 'ROH')?.total).toBe(1);
+  });
 });

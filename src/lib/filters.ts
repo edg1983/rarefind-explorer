@@ -583,6 +583,16 @@ export interface FilterEvaluationContext {
   customBedIntervals: BedInterval[];
 }
 
+export function hasRowInfoRohFlag(row: VariantRow, minRohKb: number): boolean {
+  return (
+    minRohKb === 0 &&
+    (row.infoColumns['info_roh'] === true ||
+      row.infoColumns['info_ROH'] === true ||
+      row.infoMap['roh'] === true ||
+      row.infoMap['ROH'] === true)
+  );
+}
+
 export function filterVariants(
   rows: VariantRow[],
   filter: FilterState,
@@ -594,10 +604,12 @@ export function filterVariants(
       if (!variantOverlapsIntervals(row, ctx.customBedIntervals)) return false;
     }
     if (filter.rohOnly) {
-      const famRoh = ctx.rohIntervalsByFamily.get(row.family_id) ?? [];
+      const famRoh = resolveRohForFamily(ctx.rohIntervalsByFamily, row.family_id);
       const minBp = filter.minRohKb * 1000;
       const eligible = famRoh.filter((iv) => iv.end - iv.start + 1 >= minBp);
-      if (!variantOverlapsIntervals(row, eligible)) return false;
+      if (!hasRowInfoRohFlag(row, filter.minRohKb) && !variantOverlapsIntervals(row, eligible)) {
+        return false;
+      }
     }
     if (!evaluateGqFilter(row, filter, ctx.pedigreeByFamily)) return false;
     if (!evaluateVariantAttributes(row, filter)) return false;
@@ -696,10 +708,10 @@ export function computeFilterFunnel(
   const minBp = filter.minRohKb * 1000;
   const afterRoh = filter.rohOnly
     ? afterBed.filter((r) => {
-        const famRoh = (ctx.rohIntervalsByFamily.get(r.family_id) ?? ctx.rohIntervalsByFamily.get('*') ?? []).filter(
+        const famRoh = resolveRohForFamily(ctx.rohIntervalsByFamily, r.family_id).filter(
           (iv) => iv.end - iv.start + 1 >= minBp
         );
-        return variantOverlapsIntervals(r, famRoh);
+        return hasRowInfoRohFlag(r, filter.minRohKb) || variantOverlapsIntervals(r, famRoh);
       })
     : afterBed;
   stages.push(makeFunnelStage('ROH', afterRoh));

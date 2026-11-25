@@ -39,10 +39,13 @@ export function extractCompHetPairs(
 ): CompHetSummaryResult {
   const compRows = allCandidateRows.filter((r) => r.is_compound_het && r.gene_symbol);
 
-  // Index by (family_id, gene_symbol, variant_id)
-  const index = new Map<string, VariantRow>();
+  // Index by (family_id, gene_symbol, variant_id) -> VariantRow[] so co-located colliding IDs are preserved
+  const index = new Map<string, VariantRow[]>();
   for (const r of compRows) {
-    index.set(`${r.family_id}::${r.gene_symbol}::${r.variant_id}`, r);
+    const key = `${r.family_id}::${r.gene_symbol}::${r.variant_id}`;
+    const list = index.get(key) ?? [];
+    list.push(r);
+    index.set(key, list);
   }
 
   const seenPairs = new Set<string>();
@@ -52,44 +55,45 @@ export function extractCompHetPairs(
   for (const v1 of compRows) {
     if (!v1.gene_symbol) continue;
     for (const partnerId of v1.compHetPartnersList) {
-      const v2 = index.get(`${v1.family_id}::${v1.gene_symbol}::${partnerId}`);
-      if (!v2 || v1.variant_id === v2.variant_id) continue;
+      const candidates = index.get(`${v1.family_id}::${v1.gene_symbol}::${partnerId}`) ?? [];
+      for (const v2 of candidates) {
+        if (v1.rowKey === v2.rowKey) continue;
 
-      const sortedIds =
-        v1.variant_id < v2.variant_id
-          ? [v1.variant_id, v2.variant_id]
-          : [v2.variant_id, v1.variant_id];
-      const pairKey = `${v1.family_id}::${v1.gene_symbol}::${sortedIds[0]}::${sortedIds[1]}`;
-      if (seenPairs.has(pairKey)) continue;
-      seenPairs.add(pairKey);
+        const v1First =
+          v1.variant_id < v2.variant_id ||
+          (v1.variant_id === v2.variant_id && v1.rowKey < v2.rowKey);
+        const first = v1First ? v1 : v2;
+        const second = v1First ? v2 : v1;
 
-      const first = v1.variant_id < v2.variant_id ? v1 : v2;
-      const second = v1.variant_id < v2.variant_id ? v2 : v1;
+        const pairKey = `${first.family_id}::${first.gene_symbol}::${first.rowKey}::${second.rowKey}`;
+        if (seenPairs.has(pairKey)) continue;
+        seenPairs.add(pairKey);
 
-      const bothPassGeneral =
-        !passingRowKeys ||
-        (passingRowKeys.has(first.rowKey) && passingRowKeys.has(second.rowKey));
-      const onePassesComphetCriteria =
-        !comphetCriteriaRowKeys ||
-        comphetCriteriaRowKeys.has(first.rowKey) ||
-        comphetCriteriaRowKeys.has(second.rowKey);
+        const bothPassGeneral =
+          !passingRowKeys ||
+          (passingRowKeys.has(first.rowKey) && passingRowKeys.has(second.rowKey));
+        const onePassesComphetCriteria =
+          !comphetCriteriaRowKeys ||
+          comphetCriteriaRowKeys.has(first.rowKey) ||
+          comphetCriteriaRowKeys.has(second.rowKey);
 
-      const passesComphetRule = bothPassGeneral && onePassesComphetCriteria;
+        const passesComphetRule = bothPassGeneral && onePassesComphetCriteria;
 
-      pairedRowKeys.add(first.rowKey);
-      pairedRowKeys.add(second.rowKey);
+        pairedRowKeys.add(first.rowKey);
+        pairedRowKeys.add(second.rowKey);
 
-      pairs.push({
-        id: pairKey,
-        familyId: first.family_id,
-        geneSymbol: first.gene_symbol!,
-        variant1: first,
-        variant2: second,
-        pairType: classifyPairType(first, second),
-        involvesClosest: first.is_closest_gene || second.is_closest_gene,
-        involvesControlled: first.is_controlled_gene || second.is_controlled_gene,
-        passesComphetRule,
-      });
+        pairs.push({
+          id: pairKey,
+          familyId: first.family_id,
+          geneSymbol: first.gene_symbol!,
+          variant1: first,
+          variant2: second,
+          pairType: classifyPairType(first, second),
+          involvesClosest: first.is_closest_gene || second.is_closest_gene,
+          involvesControlled: first.is_controlled_gene || second.is_controlled_gene,
+          passesComphetRule,
+        });
+      }
     }
   }
 
@@ -158,7 +162,7 @@ export function findGeneCombinations(
   const matches: GeneCombinationMatch[] = [];
   for (const [key, groupRows] of byFamGene.entries()) {
     const distinctIds = new Set<string>();
-    for (const r of groupRows) distinctIds.add(r.variant_id);
+    for (const r of groupRows) distinctIds.add(`${r.variant_id}::${r.alt_allele}`);
     if (distinctIds.size < minDistinctVariants) continue;
 
     const allConditionsMet = conditions.every((cond) =>

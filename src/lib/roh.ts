@@ -190,38 +190,42 @@ export function detectClientRohRegions(
 ): RohRegion[] {
   if (rows.length === 0) return [];
 
-  // Deduplicate by (family_id, variant_id) so multi-gene rows don't inflate variantCount
+  // Deduplicate by distinct (family_id, variant_id, coordinates/alleles) so multi-gene rows don't inflate variantCount
   const distinctByFamily = new Map<string, Map<string, VariantRow>>();
+  const rowDistinctKey = (row: VariantRow) =>
+    `${row.variant_id}::${row.chrom}:${row.pos}:${row.end}:${row.ref_allele}:${row.alt_allele}`;
   for (const row of rows) {
     let fMap = distinctByFamily.get(row.family_id);
     if (!fMap) {
       fMap = new Map<string, VariantRow>();
       distinctByFamily.set(row.family_id, fMap);
     }
-    if (!fMap.has(row.variant_id)) {
-      fMap.set(row.variant_id, row);
+    const dKey = rowDistinctKey(row);
+    if (!fMap.has(dKey)) {
+      fMap.set(dKey, row);
     }
   }
 
-  // Collect genes per (family, variant_id)
+  // Collect genes per distinct variant
   const genesByVar = new Map<string, Set<string>>();
   for (const row of rows) {
     if (!row.gene_symbol) continue;
-    const key = `${row.family_id}::${row.variant_id}`;
+    const key = `${row.family_id}::${rowDistinctKey(row)}`;
     const set = genesByVar.get(key) ?? new Set<string>();
     set.add(row.gene_symbol);
     genesByVar.set(key, set);
   }
 
   const regions: RohRegion[] = [];
-  let seqId = 1;
 
   for (const [familyId, varMap] of distinctByFamily.entries()) {
-    const famPed = pedigree.filter((p) => p.fid === familyId || pedigree.length > 0);
+    let famSeqId = 1;
+    const byFid = pedigree.filter((p) => p.fid === familyId);
+    const famPed = byFid.length > 0 ? byFid : pedigree.length > 0 ? [] : pedigree;
     let targetSample = params.probandSampleId;
     if (!targetSample || targetSample === 'AUTO') {
       const proband = findPrimaryProband(famPed, samples);
-      targetSample = proband?.iid ?? samples[0];
+      targetSample = proband?.iid ?? famPed[0]?.iid ?? samples[0];
     }
     if (!targetSample) continue;
     const sampleMeta = famPed.find((p) => p.iid === targetSample);
@@ -304,11 +308,11 @@ export function detectClientRohRegions(
         ) {
           const geneSet = new Set<string>();
           for (const item of slice) {
-            const gs = genesByVar.get(`${familyId}::${item.v.variant_id}`);
+            const gs = genesByVar.get(`${familyId}::${rowDistinctKey(item.v)}`);
             if (gs) gs.forEach((g) => geneSet.add(g));
           }
           regions.push({
-            id: `ROH_${seqId++}`,
+            id: `${familyId}_ROH_${famSeqId++}`,
             familyId,
             sampleId: targetSample,
             chrom,

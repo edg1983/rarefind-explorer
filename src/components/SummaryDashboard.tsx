@@ -43,7 +43,7 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
     const gadoHits = new Set<string>();
 
     for (const r of filteredCandidateRows) {
-      const k = `${r.family_id}::${r.variant_id}`;
+      const k = `${r.family_id}::${r.variant_id}::${r.alt_allele}`;
       distinctVars.add(k);
       if (r.source_type === 'sv') distinctSv.add(k);
       else distinctSmall.add(k);
@@ -56,11 +56,21 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
       }
     }
 
-    const distinctClinvar = new Set(clinvarRows.map((r) => `${r.family_id}::${r.variant_id}`)).size;
+    const scopedCandidates =
+      activeFamilyId === 'ALL'
+        ? candidateRows
+        : candidateRows.filter((r) => r.family_id === activeFamilyId);
+    const scopedClinvar =
+      activeFamilyId === 'ALL'
+        ? clinvarRows
+        : clinvarRows.filter((r) => r.family_id === activeFamilyId);
+    const distinctClinvar = new Set(
+      scopedClinvar.map((r) => `${r.family_id}::${r.variant_id}::${r.alt_allele}`)
+    ).size;
 
     return {
       totalRows: filteredCandidateRows.length,
-      unfilteredRows: candidateRows.length,
+      unfilteredRows: scopedCandidates.length,
       distinctVars: distinctVars.size,
       distinctSmall: distinctSmall.size,
       distinctSv: distinctSv.size,
@@ -71,7 +81,7 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
       distinctClinvar,
       gadoHits: gadoHits.size,
     };
-  }, [filteredCandidateRows, candidateRows, clinvarRows, gadoData]);
+  }, [filteredCandidateRows, candidateRows, clinvarRows, gadoData, activeFamilyId]);
 
   const inheritanceChart: BarDatum[] = useMemo(
     () => [

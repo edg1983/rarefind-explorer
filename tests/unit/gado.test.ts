@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  detectTableDelimiter,
   formatGadoZscore,
   matchGadoForRow,
   parseGadoFolderFiles,
@@ -139,5 +140,41 @@ describe('GADO integration (folder mode & single-table configurable FID mode)', 
     const garbage = parseGadoHeaders('@@@not-a-tsv@@@\n');
     expect(garbage.headers.length).toBeLessThan(2);
     expect(garbage.previewRows.length).toBe(0);
+  });
+
+  it('T-G4: skips leading/mid-file # comments, strips UTF-8 BOM, handles CRLF, and detects comma-rich TSV headers', () => {
+    const folderContent = [
+      '# GADO v1.0 output',
+      '# generated 2026-11-25',
+      '\uFEFF#Ensg\tHgnc\tZscore\tRank',
+      '# comment\tFAKE_GENE\t9.9\t1',
+      'ENSG00000144285\tSCN1A\t6.5\t1',
+    ].join('\r\n');
+
+    const folderData = parseGadoFolderFiles(
+      [{ name: 'FAM1.txt', content: folderContent }],
+      ['FAM1']
+    );
+    const fam1Entries = folderData.entriesByFamily.get('FAM1') ?? [];
+    expect(fam1Entries.map((e) => e.hgnc)).toEqual(['SCN1A']);
+    expect(fam1Entries[0].zscore).toBe(6.5);
+
+    const singleContent = [
+      '# GADO cohort summary',
+      '\uFEFF#Family_ID\tEnsg\tHgnc\tZscore\tRank',
+      '# comment\tENSG000\tFAKE_GENE\t9.9\t1',
+      'FAM1\tENSG00000144285\tSCN1A\t7.2\t1',
+    ].join('\r\n');
+    const hdr = parseGadoHeaders(singleContent);
+    expect(hdr.headers).toEqual(['Family_ID', 'Ensg', 'Hgnc', 'Zscore', 'Rank']);
+    const singleData = parseGadoSingleTable(
+      singleContent,
+      'gado.tsv',
+      hdr.suggestedMapping,
+      ['FAM1']
+    );
+    expect((singleData.entriesByFamily.get('FAM1') ?? []).map((e) => e.hgnc)).toEqual(['SCN1A']);
+
+    expect(detectTableDelimiter('Hgnc\tNotes(a,b,c)\nSCN1A\tfoo')).toBe('\t');
   });
 });

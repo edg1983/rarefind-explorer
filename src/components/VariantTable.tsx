@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { GadoTableData, InfoColumnMeta, SavedVariantEntry, VariantRow } from '../types/variant';
 import { chromSortRank, formatGenotypesSummary } from '../lib/genotypes';
 import { formatGadoZscore, matchGadoForRow } from '../lib/gado';
@@ -34,6 +34,10 @@ export const VariantTable: React.FC<VariantTableProps> = ({
   const [selectedRow, setSelectedRow] = useState<VariantRow | null>(null);
   const [bookmarkTarget, setBookmarkTarget] = useState<VariantRow | null>(null);
   const [bookmarkNote, setBookmarkNote] = useState('');
+
+  useEffect(() => {
+    setPage(0);
+  }, [rows]);
 
   const savedKeysCurrent = useMemo(() => {
     const map = new Map<string, string>();

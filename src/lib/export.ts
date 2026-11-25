@@ -1,8 +1,24 @@
 import { CompHetPair, FilterState, SavedVariantEntry, VariantRow } from '../types/variant';
 import { formatGenotypesSummary } from './genotypes';
 
-export function escapeCsvCell(value: unknown): string {
+const PLAIN_NUMERIC_LITERAL = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+function sanitizeSpreadsheetFormula(value: unknown): string {
   const str = value === null || value === undefined ? '' : String(value);
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? str : '';
+  }
+  if (PLAIN_NUMERIC_LITERAL.test(str)) {
+    return str;
+  }
+  if (/^[\t\r=+\-@]/.test(str) || /^\s+[=+\-@]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
+export function escapeCsvCell(value: unknown): string {
+  const str = sanitizeSpreadsheetFormula(value);
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -10,7 +26,7 @@ export function escapeCsvCell(value: unknown): string {
 }
 
 export function escapeTsvCell(value: unknown): string {
-  const str = value === null || value === undefined ? '' : String(value);
+  const str = sanitizeSpreadsheetFormula(value);
   return str.replace(/[\t\r\n]+/g, ' ');
 }
 
@@ -191,6 +207,23 @@ export function serializeSavedVariants(
   return serializeDelimitedTable(headers, rows, format);
 }
 
+function escapeXmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function escapeXmlComment(value: string): string {
+  let safe = value;
+  while (safe.includes('--')) {
+    safe = safe.replace(/--/g, '- -');
+  }
+  return safe.endsWith('-') ? `${safe} ` : safe;
+}
+
 export function buildIgvSessionXml(row: VariantRow, genome = 'hg38'): string {
   const pad = row.source_type === 'sv' ? 5000 : 150;
   const start = Math.max(1, row.pos - pad);
@@ -198,10 +231,10 @@ export function buildIgvSessionXml(row: VariantRow, genome = 'hg38'): string {
   const locus = `${row.chrom}:${start}-${end}`;
   return [
     '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
-    `<Session genome="${genome}" locus="${locus}" version="8">`,
+    `<Session genome="${escapeXmlAttr(genome)}" locus="${escapeXmlAttr(locus)}" version="8">`,
     '  <Resources>',
     '  </Resources>',
-    `  <!-- Variant: ${row.variant_id} | Family: ${row.family_id} | Gene: ${row.gene_symbol ?? 'N/A'} -->`,
+    `  <!-- Variant: ${escapeXmlComment(row.variant_id)} | Family: ${escapeXmlComment(row.family_id)} | Gene: ${escapeXmlComment(row.gene_symbol ?? 'N/A')} -->`,
     '</Session>',
     '',
   ].join('\n');

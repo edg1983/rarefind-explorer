@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 )
 
 //go:embed all:dist
@@ -169,6 +171,10 @@ func newAppHandler(distFS fs.FS, dataDir string) http.Handler {
 			return
 		}
 		rel := strings.TrimPrefix(r.URL.Path, "/data/")
+		if !isAllowedDataFile(path.Base(rel)) {
+			http.Error(w, "Forbidden file type", http.StatusForbidden)
+			return
+		}
 		target, err := resolveSafeDataPath(dataDir, rel)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -178,6 +184,12 @@ func newAppHandler(distFS fs.FS, dataDir string) http.Handler {
 			}
 			return
 		}
+		if !isAllowedDataFile(filepath.Base(target)) {
+			http.Error(w, "Forbidden file type", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
 		http.ServeFile(w, r, target)
 	})
 
@@ -283,14 +295,17 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Handler: newAppHandler(distFS, *dataDir),
+		Handler:           newAppHandler(distFS, *dataDir),
+		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-stop
-		_ = srv.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
 	}()
 
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

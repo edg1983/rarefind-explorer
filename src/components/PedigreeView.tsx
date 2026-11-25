@@ -25,7 +25,7 @@ export const PedigreeView: React.FC<PedigreeViewProps> = ({
   const distinctVariants = useMemo(() => {
     const map = new Map<string, VariantRow>();
     for (const r of filteredRows) {
-      const key = `${r.family_id}::${r.variant_id}`;
+      const key = `${r.family_id}::${r.variant_id}::${r.alt_allele}`;
       if (!map.has(key)) map.set(key, r);
     }
     return [...map.values()].slice(0, 150);

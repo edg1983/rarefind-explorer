@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import {
+  CarrierCountRule,
   FilterState,
   InfoColumnMeta,
   InheritanceModel,
   PedSample,
   ProvenanceMode,
   SegregationApplyMode,
+  SegregationConfig,
 } from '../types/variant';
 import {
   applySegregationPreset,
@@ -52,10 +54,66 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as Partial<FilterState>;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Invalid filter JSON object');
+      }
+      const defaults = createDefaultFilterState();
+      const defaultSeg = defaults.segregation;
+      const parsedSeg: Partial<SegregationConfig> =
+        parsed.segregation &&
+        typeof parsed.segregation === 'object' &&
+        !Array.isArray(parsed.segregation)
+          ? parsed.segregation
+          : {};
+      const mergeCarrierRule = (fallback: CarrierCountRule, raw: unknown): CarrierCountRule => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fallback;
+        const r = raw as Partial<CarrierCountRule>;
+        return {
+          enabled: typeof r.enabled === 'boolean' ? r.enabled : fallback.enabled,
+          op:
+            r.op === '>=' || r.op === '<=' || r.op === '==' || r.op === '>' || r.op === '<'
+              ? r.op
+              : fallback.op,
+          value:
+            typeof r.value === 'number' && Number.isFinite(r.value) ? r.value : fallback.value,
+        };
+      };
       onChange({
-        ...createDefaultFilterState(),
+        ...defaults,
         ...parsed,
-        infoFilters: parsed.infoFilters ?? {},
+        inheritanceModels: Array.isArray(parsed.inheritanceModels)
+          ? parsed.inheritanceModels
+          : defaults.inheritanceModels,
+        sourceTypes: Array.isArray(parsed.sourceTypes)
+          ? parsed.sourceTypes
+          : defaults.sourceTypes,
+        svTypes: Array.isArray(parsed.svTypes) ? parsed.svTypes : defaults.svTypes,
+        impacts: Array.isArray(parsed.impacts) ? parsed.impacts : defaults.impacts,
+        linkSources: Array.isArray(parsed.linkSources)
+          ? parsed.linkSources
+          : defaults.linkSources,
+        infoFilters:
+          parsed.infoFilters &&
+          typeof parsed.infoFilters === 'object' &&
+          !Array.isArray(parsed.infoFilters)
+            ? parsed.infoFilters
+            : {},
+        segregation: {
+          ...defaultSeg,
+          ...parsedSeg,
+          homAffected: mergeCarrierRule(defaultSeg.homAffected, parsedSeg.homAffected),
+          homUnaffected: mergeCarrierRule(defaultSeg.homUnaffected, parsedSeg.homUnaffected),
+          hetAffected: mergeCarrierRule(defaultSeg.hetAffected, parsedSeg.hetAffected),
+          hetUnaffected: mergeCarrierRule(defaultSeg.hetUnaffected, parsedSeg.hetUnaffected),
+          comphetAffected: mergeCarrierRule(defaultSeg.comphetAffected, parsedSeg.comphetAffected),
+          dnmAffected: mergeCarrierRule(defaultSeg.dnmAffected, parsedSeg.dnmAffected),
+          sampleGenotypes:
+            parsedSeg.sampleGenotypes &&
+            typeof parsedSeg.sampleGenotypes === 'object' &&
+            !Array.isArray(parsedSeg.sampleGenotypes)
+              ? parsedSeg.sampleGenotypes
+              : defaultSeg.sampleGenotypes,
+        },
       });
       setJsonError(null);
     } catch {

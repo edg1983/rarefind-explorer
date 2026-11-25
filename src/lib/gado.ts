@@ -3,9 +3,13 @@ import { sanitizeFamilyIdFilename } from './genotypes';
 
 export type HgncSymbolMap = Map<string, { official: string; ensg?: string }>;
 
+function stripBom(text: string): string {
+  return text.replace(/^\uFEFF/, '');
+}
+
 export function parseHgncSymbolMapTsv(text: string): HgncSymbolMap {
   const map: HgncSymbolMap = new Map();
-  const lines = text.split(/\r?\n/);
+  const lines = stripBom(text).split(/\r?\n/);
   if (lines.length === 0) return map;
 
   const header = lines[0].split('\t').map((h) => h.trim());
@@ -61,14 +65,81 @@ export function formatGadoZscore(z: number | null): string {
   return trimmed === '-0.00' ? '0.00' : trimmed;
 }
 
-export function detectTableDelimiter(text: string): '\t' | ',' {
-  const firstNonEmpty = text
+const GADO_HEADER_ALIASES = new Set([
+  'family_id',
+  'fid',
+  'case_id',
+  'caseid',
+  'pedigree',
+  'family',
+  'sample',
+  'hgnc',
+  'gene_symbol',
+  'gene',
+  'symbol',
+  'hgnc_symbol',
+  'ensg',
+  'ensembl_gene_id',
+  'ensembl',
+  'ensembl_id',
+  'gene_id',
+  'zscore',
+  'z_score',
+  'z-score',
+  'gado_zscore',
+  'score',
+  'rank',
+  'gado_rank',
+]);
+
+function countUnquotedCommas(line: string): number {
+  let count = 0;
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function getNonEmptyLines(text: string): string[] {
+  return stripBom(text)
     .split(/\r?\n/)
-    .find((l) => l.trim().length > 0 && !l.trim().startsWith('#'));
-  if (!firstNonEmpty) return '\t';
-  const tabs = (firstNonEmpty.match(/\t/g) ?? []).length;
-  const commas = (firstNonEmpty.match(/,/g) ?? []).length;
-  return tabs >= commas ? '\t' : ',';
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim().length > 0);
+}
+
+export function detectTableDelimiter(text: string): '\t' | ',' {
+  const allNonEmpty = getNonEmptyLines(text);
+  if (allNonEmpty.length === 0) return '\t';
+
+  const nonComments = allNonEmpty.filter((l) => !l.trimStart().startsWith('#'));
+  const sampleLines = (nonComments.length > 0 ? nonComments : allNonEmpty).slice(0, 5);
+
+  if (sampleLines.length >= 2) {
+    const tabCounts = sampleLines.map((l) => (l.match(/\t/g) ?? []).length);
+    const commaCounts = sampleLines.map((l) => countUnquotedCommas(l));
+    const consistentTabs = tabCounts[0] > 0 && tabCounts.every((c) => c === tabCounts[0]);
+    const consistentCommas = commaCounts[0] > 0 && commaCounts.every((c) => c === commaCounts[0]);
+    if (consistentTabs && !consistentCommas) return '\t';
+    if (consistentCommas && !consistentTabs) return ',';
+  }
+
+  let totalTabs = 0;
+  let totalCommas = 0;
+  for (const line of sampleLines) {
+    totalTabs += (line.match(/\t/g) ?? []).length;
+    totalCommas += countUnquotedCommas(line);
+  }
+  return totalTabs >= totalCommas ? '\t' : ',';
 }
 
 export function splitGadoRow(line: string, delimiter: '\t' | ','): string[] {
@@ -99,28 +170,55 @@ export function splitGadoRow(line: string, delimiter: '\t' | ','): string[] {
   return cells;
 }
 
+function findHeaderLineIndex(nonEmptyLines: string[], delimiter: '\t' | ','): number {
+  const firstNonCommentIdx = nonEmptyLines.findIndex((l) => !l.trimStart().startsWith('#'));
+  const scanLimit = firstNonCommentIdx >= 0 ? firstNonCommentIdx : nonEmptyLines.length;
+
+  for (let i = scanLimit - 1; i >= 0; i--) {
+    const candidate = nonEmptyLines[i].trimStart().replace(/^#+\s*/, '');
+    const cols = splitGadoRow(candidate, delimiter);
+    if (cols.length >= 2 && cols.some((c) => GADO_HEADER_ALIASES.has(c.trim().toLowerCase()))) {
+      return i;
+    }
+  }
+
+  if (firstNonCommentIdx >= 0) {
+    return firstNonCommentIdx;
+  }
+
+  for (let i = 0; i < nonEmptyLines.length; i++) {
+    const candidate = nonEmptyLines[i].trimStart().replace(/^#+\s*/, '');
+    if (splitGadoRow(candidate, delimiter).length >= 2) {
+      return i;
+    }
+  }
+
+  return 0;
+}
+
 export function parseGadoHeaders(text: string): {
   delimiter: '\t' | ',';
   headers: string[];
+  headerLineIndex: number;
   suggestedMapping: GadoColumnMapping;
   previewRows: string[][];
 } {
   const delimiter = detectTableDelimiter(text);
-  const nonEmptyLines = text
-    .split(/\r?\n/)
-    .map((l) => l.trimEnd())
-    .filter((l) => l.trim().length > 0);
+  const nonEmptyLines = getNonEmptyLines(text);
 
   if (nonEmptyLines.length === 0) {
     return {
       delimiter,
       headers: [],
+      headerLineIndex: 0,
       suggestedMapping: { familyIdCol: '', hgncCol: '', ensgCol: '', zscoreCol: '', rankCol: '' },
       previewRows: [],
     };
   }
 
-  const headers = splitGadoRow(nonEmptyLines[0].replace(/^#/, ''), delimiter);
+  const headerLineIndex = findHeaderLineIndex(nonEmptyLines, delimiter);
+  const rawHeader = nonEmptyLines[headerLineIndex].trimStart().replace(/^#+\s*/, '');
+  const headers = splitGadoRow(rawHeader, delimiter);
   const findCol = (aliases: string[]): string => {
     const lowerHeaders = headers.map((h) => h.trim().toLowerCase());
     for (const alias of aliases) {
@@ -138,8 +236,12 @@ export function parseGadoHeaders(text: string): {
     rankCol: findCol(['rank', 'gado_rank']),
   };
 
-  const previewRows = nonEmptyLines.slice(1, 6).map((line) => splitGadoRow(line, delimiter));
-  return { delimiter, headers, suggestedMapping, previewRows };
+  const previewRows = nonEmptyLines
+    .slice(headerLineIndex + 1)
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .slice(0, 5)
+    .map((line) => splitGadoRow(line, delimiter));
+  return { delimiter, headers, headerLineIndex, suggestedMapping, previewRows };
 }
 
 function normalizeEnsg(raw: string | null): string | null {
@@ -284,7 +386,7 @@ export function parseGadoFolderFiles(
   for (const file of files) {
     if (isIgnoredGadoSidecar(file.name)) continue;
 
-    const { delimiter, headers, suggestedMapping } = parseGadoHeaders(file.content);
+    const { delimiter, headers, headerLineIndex, suggestedMapping } = parseGadoHeaders(file.content);
     if (headers.length < 2 || (!suggestedMapping.hgncCol && !suggestedMapping.ensgCol)) {
       warnings.push(`Skipped "${file.name}": missing GADO gene columns (Hgnc/Ensg).`);
       continue;
@@ -301,10 +403,11 @@ export function parseGadoFolderFiles(
     const idxZ = suggestedMapping.zscoreCol ? headers.indexOf(suggestedMapping.zscoreCol) : -1;
     const idxRank = suggestedMapping.rankCol ? headers.indexOf(suggestedMapping.rankCol) : -1;
 
-    const lines = file.content.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    const lines = getNonEmptyLines(file.content);
     const list = rawByFamily.get(resolvedFid) ?? [];
 
-    for (let i = 1; i < lines.length; i++) {
+    for (let i = headerLineIndex + 1; i < lines.length; i++) {
+      if (lines[i].trimStart().startsWith('#')) continue;
       const cols = splitGadoRow(lines[i], delimiter);
       const hgncRaw = idxHgnc >= 0 ? cols[idxHgnc]?.trim() : '';
       const ensgRaw = idxEnsg >= 0 ? cols[idxEnsg]?.trim() : '';
@@ -341,11 +444,12 @@ export function parseGadoSingleTable(
   hgncMap?: HgncSymbolMap
 ): GadoTableData {
   const warnings: string[] = [];
-  const { delimiter, headers } = parseGadoHeaders(text);
+  const { delimiter, headers, headerLineIndex } = parseGadoHeaders(text);
   const rawByFamily = new Map<string, GadoGeneEntry[]>();
 
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (headers.length < 2 || lines.length < 2) {
+  const lines = getNonEmptyLines(text);
+  const dataLines = lines.slice(headerLineIndex + 1).filter((l) => !l.trimStart().startsWith('#'));
+  if (headers.length < 2 || dataLines.length < 1) {
     warnings.push(
       'Invalid or malformed GADO table: expected at least 2 columns and 1 data row.'
     );
@@ -379,8 +483,8 @@ export function parseGadoSingleTable(
 
   const unknownFids = new Set<string>();
 
-  for (let i = 1; i < lines.length; i++) {
-    const cols = splitGadoRow(lines[i], delimiter);
+  for (let i = 0; i < dataLines.length; i++) {
+    const cols = splitGadoRow(dataLines[i], delimiter);
     const fid = (cols[idxFid] ?? '').trim();
     if (!fid) continue;
     if (knownFamilyIds.length > 0 && !knownFamilyIds.includes(fid)) {

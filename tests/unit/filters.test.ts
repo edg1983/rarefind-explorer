@@ -4,7 +4,10 @@ import {
   computeFilterFunnel,
   createDefaultFilterState,
   createDefaultSegregationConfig,
+  evaluateDynamicInfoFilter,
+  evaluateGqFilter,
   filterVariants,
+  hasRowInfoRohFlag,
 } from '../../src/lib/filters';
 import { makeTestRow, TRIO_PEDIGREE } from './rowFactory';
 
@@ -217,5 +220,51 @@ describe('Variant filtering engine', () => {
     ]);
     const funnelStar = computeFilterFunnel(rows, fRohMinKb, ctxStarBed);
     expect(funnelStar.find((s) => s.stage === 'ROH')?.total).toBe(1);
+  });
+
+  it('T-G8: prevents GQ leak, blank/false numeric coercion, supports int/string info_roh, and fixes logicMode=OR', () => {
+    // 1. Multi-affected GQ leak check
+    const multiPed = new Map([
+      [
+        'FAM_M',
+        [
+          { fid: 'FAM_M', iid: 'A1', pid: '0', mid: '0', sex: 1, phenotype: 2 },
+          { fid: 'FAM_M', iid: 'A2', pid: '0', mid: '0', sex: 2, phenotype: 2 },
+        ],
+      ],
+    ]);
+    const rowMissingA2 = makeTestRow({
+      family_id: 'FAM_M',
+      proband_gq: 50,
+      genotypesBySample: {
+        A1: { gt: '0/1', gq: 50 },
+        A2: { gt: './.' },
+      },
+    });
+    const fGq = createDefaultFilterState();
+    fGq.gqTarget = 'AFFECTED';
+    fGq.minProbandGq = '30';
+    expect(evaluateGqFilter(rowMissingA2, fGq, multiPed)).toBe(false);
+
+    // 2. Whitespace string and boolean false are not coerced to 0
+    const rowEdgeInfo = makeTestRow({
+      infoColumns: { info_a: '   ', info_b: false },
+    });
+    const numRule = { min: '0', max: '0.01', text: '', boolValue: 'any' as const, includeMissing: false };
+    expect(evaluateDynamicInfoFilter(rowEdgeInfo, 'info_a', numRule)).toBe(false);
+    expect(evaluateDynamicInfoFilter(rowEdgeInfo, 'info_b', numRule)).toBe(false);
+
+    // 3. Integer / string info_roh flags
+    expect(hasRowInfoRohFlag(makeTestRow({ infoColumns: { info_roh: 1 }, infoMap: {} }), 0)).toBe(true);
+    expect(hasRowInfoRohFlag(makeTestRow({ infoColumns: { info_roh: 'true' }, infoMap: {} }), 0)).toBe(true);
+    expect(hasRowInfoRohFlag(makeTestRow({ infoColumns: { info_roh: '1' }, infoMap: {} }), 0)).toBe(true);
+    expect(hasRowInfoRohFlag(makeTestRow({ infoColumns: { info_roh: 0 }, infoMap: {} }), 0)).toBe(false);
+
+    // 4. logicMode='OR' with impacts=['HIGH'] does not pass LOW-impact row via default provenance
+    const lowRow = makeTestRow({ variant_id: 'low1', impact: 'LOW' });
+    const fOr = createDefaultFilterState();
+    fOr.logicMode = 'OR';
+    fOr.impacts = ['HIGH'];
+    expect(filterVariants([lowRow], fOr, baseCtx)).toEqual([]);
   });
 });

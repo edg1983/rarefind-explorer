@@ -96,6 +96,26 @@ func TestDataDirManifestAndTraversalGuard(t *testing.T) {
 	if recOk.Code != http.StatusOK || recOk.Body.String() != "PAR1" {
 		t.Fatalf("GET /data/FAM1.candidates.parquet expected 200 PAR1, got %d %q", recOk.Code, recOk.Body.String())
 	}
+	if nosniff := recOk.Header().Get("X-Content-Type-Options"); nosniff != "nosniff" {
+		t.Fatalf("GET /data/FAM1.candidates.parquet expected X-Content-Type-Options=nosniff, got %q", nosniff)
+	}
+
+	// Non-allowlisted files in data-dir must be rejected (T-G11)
+	configFile := filepath.Join(tmpDir, "cohort.toml")
+	if err := os.WriteFile(configFile, []byte("encryption_password = \"SECRET\"\n"), 0o600); err != nil {
+		t.Fatalf("write config file: %v", err)
+	}
+	evilHtml := filepath.Join(tmpDir, "evil.html")
+	if err := os.WriteFile(evilHtml, []byte("<html><script>alert(1)</script></html>"), 0o600); err != nil {
+		t.Fatalf("write evil html: %v", err)
+	}
+	for _, blocked := range []string{"/data/cohort.toml", "/data/evil.html", "/data/notes.sh"} {
+		recBlocked := httptest.NewRecorder()
+		handler.ServeHTTP(recBlocked, httptest.NewRequest(http.MethodGet, blocked, nil))
+		if recBlocked.Code != http.StatusForbidden {
+			t.Fatalf("blocked %q expected 403 Forbidden, got %d", blocked, recBlocked.Code)
+		}
+	}
 
 	// Traversal attempts must be rejected
 	for _, attack := range []string{

@@ -299,8 +299,9 @@ export function evaluateGqFilter(
       if (filter.gqTarget === 'AFFECTED') {
         const affected = famPed.filter((p) => p.phenotype === 2);
         if (affected.length > 0) {
+          const hasGenotypesMap = Object.keys(row.genotypesBySample).length > 0;
           const allOk = affected.every((p) => {
-            const gq = row.genotypesBySample[p.iid]?.gq ?? row.proband_gq;
+            const gq = hasGenotypesMap ? row.genotypesBySample[p.iid]?.gq : row.proband_gq;
             return gq !== null && gq !== undefined && gq >= minGq;
           });
           if (!allOk) return false;
@@ -311,7 +312,7 @@ export function evaluateGqFilter(
         const entries = Object.values(row.genotypesBySample);
         if (entries.length === 0) {
           if (row.proband_gq === null || row.proband_gq < minGq) return false;
-        } else if (entries.some((g) => g.gq === undefined || g.gq < minGq)) {
+        } else if (entries.some((g) => g.gq === undefined || g.gq === null || g.gq < minGq)) {
           return false;
         }
       } else {
@@ -348,11 +349,16 @@ export function evaluateDynamicInfoFilter(
     return true;
   }
 
-  if (rawVal === null || rawVal === undefined || rawVal === '') {
+  if (
+    rawVal === null ||
+    rawVal === undefined ||
+    (typeof rawVal === 'string' && rawVal.trim() === '')
+  ) {
     return rule.includeMissing;
   }
 
   if (hasNumericConstraint) {
+    if (typeof rawVal === 'boolean') return rule.includeMissing;
     const num = typeof rawVal === 'number' ? rawVal : Number(rawVal);
     if (!Number.isFinite(num)) return rule.includeMissing;
     if (minVal !== null && num < minVal) return false;
@@ -377,7 +383,10 @@ export function evaluateDynamicInfoFilter(
 export function evaluateVariantAttributes(row: VariantRow, filter: FilterState): boolean {
   const checks: boolean[] = [];
 
-  if (filter.sourceTypes.length > 0) {
+  const hasNonDefaultSourceFilter =
+    filter.sourceTypes.length > 0 &&
+    !(filter.sourceTypes.includes('small') && filter.sourceTypes.includes('sv'));
+  if (hasNonDefaultSourceFilter) {
     checks.push(filter.sourceTypes.includes(row.source_type));
   }
   if (filter.svTypes.length > 0) {
@@ -402,7 +411,9 @@ export function evaluateVariantAttributes(row: VariantRow, filter: FilterState):
     checks.push(row.filter_status.toUpperCase() === 'PASS');
   }
 
-  checks.push(evaluateProvenance(row, filter));
+  if (filter.provenanceMode !== 'all' || filter.linkSources.length > 0) {
+    checks.push(evaluateProvenance(row, filter));
+  }
 
   if (filter.chromRegion.trim()) {
     const parsed = parseRegionQuery(filter.chromRegion);
@@ -437,7 +448,14 @@ export function evaluateVariantAttributes(row: VariantRow, filter: FilterState):
   }
 
   for (const [colName, rule] of Object.entries(filter.infoFilters)) {
-    checks.push(evaluateDynamicInfoFilter(row, colName, rule));
+    const hasConstraint =
+      parseNumericThreshold(rule.min) !== null ||
+      parseNumericThreshold(rule.max) !== null ||
+      rule.boolValue !== 'any' ||
+      rule.text.trim().length > 0;
+    if (hasConstraint) {
+      checks.push(evaluateDynamicInfoFilter(row, colName, rule));
+    }
   }
 
   if (checks.length === 0) return true;
@@ -587,13 +605,22 @@ export interface FilterEvaluationContext {
   customBedIntervals: BedInterval[];
 }
 
+function isTruthyRohVal(val: unknown): boolean {
+  if (val === true || val === 1) return true;
+  if (typeof val === 'string') {
+    const lower = val.trim().toLowerCase();
+    return lower === 'true' || lower === '1';
+  }
+  return false;
+}
+
 export function hasRowInfoRohFlag(row: VariantRow, minRohKb: number): boolean {
   return (
     minRohKb === 0 &&
-    (row.infoColumns['info_roh'] === true ||
-      row.infoColumns['info_ROH'] === true ||
-      row.infoMap['roh'] === true ||
-      row.infoMap['ROH'] === true)
+    (isTruthyRohVal(row.infoColumns['info_roh']) ||
+      isTruthyRohVal(row.infoColumns['info_ROH']) ||
+      isTruthyRohVal(row.infoMap['roh']) ||
+      isTruthyRohVal(row.infoMap['ROH']))
   );
 }
 

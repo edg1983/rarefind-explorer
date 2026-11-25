@@ -95,4 +95,45 @@ describe('Combinations and Compound-Het engine', () => {
     expect(matches[0].hasCoding).toBe(true);
     expect(matches[0].hasClosestReg).toBe(true);
   });
+
+  it('T-G1: preserves compound-het pairs for distinct rows even when variant_ids collide', () => {
+    const ins1 = makeTestRow({
+      rowKey: 'cand::FAM1::ins1::0',
+      variant_id: 'chr1:1000:1000:INS',
+      source_type: 'sv',
+      sv_type: 'INS',
+      alt_allele: '<INS:ME:ALU>',
+      gene_symbol: 'GENE1',
+      modelsList: ['compound_het'],
+      is_compound_het: true,
+      comp_het_partner_ids: 'chr1:2000:A:G',
+      compHetPartnersList: ['chr1:2000:A:G'],
+    });
+    const ins2 = makeTestRow({
+      rowKey: 'cand::FAM1::ins2::1',
+      variant_id: 'chr1:1000:1000:INS',
+      source_type: 'sv',
+      sv_type: 'INS',
+      alt_allele: '<INS:ME:LINE1>',
+      gene_symbol: 'GENE1',
+      modelsList: ['compound_het'],
+      is_compound_het: true,
+      comp_het_partner_ids: 'chr1:2000:A:G',
+      compHetPartnersList: ['chr1:2000:A:G'],
+    });
+    const snv = makeTestRow({
+      rowKey: 'cand::FAM1::snv::2',
+      variant_id: 'chr1:2000:A:G',
+      source_type: 'small',
+      gene_symbol: 'GENE1',
+      modelsList: ['compound_het'],
+      is_compound_het: true,
+      comp_het_partner_ids: 'chr1:1000:1000:INS',
+      compHetPartnersList: ['chr1:1000:1000:INS'],
+    });
+
+    const { pairs, unpairedRows } = extractCompHetPairs([ins1, ins2, snv]);
+    expect(pairs).toHaveLength(2);
+    expect(unpairedRows).toHaveLength(0);
+  });
 });

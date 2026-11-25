@@ -1,8 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { GadoTableData, InfoColumnMeta, SavedVariantEntry, VariantRow } from '../types/variant';
-import { compareChrom, formatGenotypesSummary } from '../lib/genotypes';
+import { chromSortRank, formatGenotypesSummary } from '../lib/genotypes';
 import { formatGadoZscore, matchGadoForRow } from '../lib/gado';
 import { buildIgvSessionXml, serializeVariantsTable, triggerTextDownload } from '../lib/export';
+
+const COLLATOR = new Intl.Collator();
+const NUMERIC_COLLATOR = new Intl.Collator(undefined, { numeric: true });
+const IMPACT_ORDER: Record<string, number> = { HIGH: 0, MODERATE: 1, LOW: 2, MODIFIER: 3 };
 
 interface VariantTableProps {
   rows: VariantRow[];
@@ -47,24 +51,46 @@ export const VariantTable: React.FC<VariantTableProps> = ({
 
   const sortedRows = useMemo(() => {
     const copy = [...rows];
-    copy.sort((a, b) => {
-      let cmp = 0;
-      if (sortKey === 'genomic') {
-        cmp = compareChrom(a.chrom, b.chrom) || a.pos - b.pos;
-      } else if (sortKey === 'gene') {
-        cmp = (a.gene_symbol ?? '~~~').localeCompare(b.gene_symbol ?? '~~~');
-      } else if (sortKey === 'impact') {
-        const order: Record<string, number> = { HIGH: 0, MODERATE: 1, LOW: 2, MODIFIER: 3 };
-        cmp = (order[a.impact ?? ''] ?? 9) - (order[b.impact ?? ''] ?? 9);
-      } else if (sortKey === 'gq') {
-        cmp = (a.proband_gq ?? -1) - (b.proband_gq ?? -1);
-      } else if (sortKey === 'gado_zscore') {
-        const ga = matchGadoForRow(a, gadoData)?.zscore ?? -999;
-        const gb = matchGadoForRow(b, gadoData)?.zscore ?? -999;
-        cmp = ga - gb;
+    if (sortKey === 'genomic') {
+      const chromRanks = new Map<string, number>();
+      for (const r of copy) {
+        if (!chromRanks.has(r.chrom)) chromRanks.set(r.chrom, chromSortRank(r.chrom));
       }
-      return sortAsc ? cmp : -cmp;
-    });
+      copy.sort((a, b) => {
+        const ra = chromRanks.get(a.chrom)!;
+        const rb = chromRanks.get(b.chrom)!;
+        let cmp = ra - rb;
+        if (cmp === 0 && a.chrom !== b.chrom) {
+          cmp = NUMERIC_COLLATOR.compare(a.chrom, b.chrom);
+        }
+        if (cmp === 0) cmp = a.pos - b.pos;
+        return sortAsc ? cmp : -cmp;
+      });
+    } else if (sortKey === 'gene') {
+      copy.sort((a, b) => {
+        const cmp = COLLATOR.compare(a.gene_symbol ?? '~~~', b.gene_symbol ?? '~~~');
+        return sortAsc ? cmp : -cmp;
+      });
+    } else if (sortKey === 'impact') {
+      copy.sort((a, b) => {
+        const cmp = (IMPACT_ORDER[a.impact ?? ''] ?? 9) - (IMPACT_ORDER[b.impact ?? ''] ?? 9);
+        return sortAsc ? cmp : -cmp;
+      });
+    } else if (sortKey === 'gq') {
+      copy.sort((a, b) => {
+        const cmp = (a.proband_gq ?? -1) - (b.proband_gq ?? -1);
+        return sortAsc ? cmp : -cmp;
+      });
+    } else if (sortKey === 'gado_zscore') {
+      const zScores = new Map<VariantRow, number>();
+      for (const r of copy) {
+        zScores.set(r, matchGadoForRow(r, gadoData)?.zscore ?? -999);
+      }
+      copy.sort((a, b) => {
+        const cmp = (zScores.get(a) ?? -999) - (zScores.get(b) ?? -999);
+        return sortAsc ? cmp : -cmp;
+      });
+    }
     return copy;
   }, [rows, sortKey, sortAsc, gadoData]);
 

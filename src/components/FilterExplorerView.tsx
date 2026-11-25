@@ -13,6 +13,22 @@ interface FilterExplorerViewProps {
 
 type CategoryAxis = 'link_source' | 'impact' | 'source_type' | 'chrom' | 'inheritance_models';
 
+function getNumericVal(
+  row: VariantRow,
+  axis: string,
+  gadoData: GadoTableData | null
+): number | null {
+  if (axis === 'pos') return row.pos;
+  if (axis === 'qual') return row.qual;
+  if (axis === 'proband_gq') return row.proband_gq;
+  if (axis === 'proband_dp') return row.proband_dp;
+  if (axis === 'proband_ab') return row.proband_ab;
+  if (axis === 'sv_len') return row.sv_len;
+  if (axis === 'gado_zscore') return matchGadoForRow(row, gadoData)?.zscore ?? null;
+  const v = row.infoColumns[axis];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
 export const FilterExplorerView: React.FC<FilterExplorerViewProps> = ({
   funnelStages,
   allRows,
@@ -80,23 +96,11 @@ export const FilterExplorerView: React.FC<FilterExplorerViewProps> = ({
     return base;
   }, [infoColumns, gadoData]);
 
-  const getNumericVal = (row: VariantRow, axis: string): number | null => {
-    if (axis === 'pos') return row.pos;
-    if (axis === 'qual') return row.qual;
-    if (axis === 'proband_gq') return row.proband_gq;
-    if (axis === 'proband_dp') return row.proband_dp;
-    if (axis === 'proband_ab') return row.proband_ab;
-    if (axis === 'sv_len') return row.sv_len;
-    if (axis === 'gado_zscore') return matchGadoForRow(row, gadoData)?.zscore ?? null;
-    const v = row.infoColumns[axis];
-    return typeof v === 'number' && Number.isFinite(v) ? v : null;
-  };
-
   const scatterPoints: ScatterPoint[] = useMemo(() => {
     const pts: ScatterPoint[] = [];
     for (const r of allRows) {
-      const xv = getNumericVal(r, xAxis);
-      const yv = getNumericVal(r, yAxis);
+      const xv = getNumericVal(r, xAxis, gadoData);
+      const yv = getNumericVal(r, yAxis, gadoData);
       if (xv !== null && yv !== null) {
         pts.push({
           x: xv,

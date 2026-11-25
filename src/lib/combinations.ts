@@ -10,6 +10,8 @@ export interface CompHetSummaryResult {
   unpairedRows: VariantRow[];
 }
 
+const COLLATOR = new Intl.Collator();
+
 function classifyPairType(v1: VariantRow, v2: VariantRow): string {
   const sourceLabel =
     v1.source_type === v2.source_type
@@ -92,7 +94,10 @@ export function extractCompHetPairs(
   }
 
   const unpairedRows = compRows.filter((r) => !pairedRowKeys.has(r.rowKey));
-  pairs.sort((a, b) => a.familyId.localeCompare(b.familyId) || a.geneSymbol.localeCompare(b.geneSymbol));
+  pairs.sort(
+    (a, b) =>
+      COLLATOR.compare(a.familyId, b.familyId) || COLLATOR.compare(a.geneSymbol, b.geneSymbol)
+  );
 
   return { pairs, unpairedRows };
 }
@@ -152,7 +157,8 @@ export function findGeneCombinations(
 
   const matches: GeneCombinationMatch[] = [];
   for (const [key, groupRows] of byFamGene.entries()) {
-    const distinctIds = new Set(groupRows.map((r) => r.variant_id));
+    const distinctIds = new Set<string>();
+    for (const r of groupRows) distinctIds.add(r.variant_id);
     if (distinctIds.size < minDistinctVariants) continue;
 
     const allConditionsMet = conditions.every((cond) =>
@@ -191,7 +197,7 @@ export function findGeneCombinations(
   return matches.sort(
     (a, b) =>
       b.distinctVariants - a.distinctVariants ||
-      a.familyId.localeCompare(b.familyId) ||
-      a.geneSymbol.localeCompare(b.geneSymbol)
+      COLLATOR.compare(a.familyId, b.familyId) ||
+      COLLATOR.compare(a.geneSymbol, b.geneSymbol)
   );
 }

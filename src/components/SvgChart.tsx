@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { memo, useMemo, useRef } from 'react';
 import { downloadSvgElement } from '../lib/export';
 
 export interface BarDatum {
@@ -21,7 +21,7 @@ interface SimpleBarChartProps {
   verticalThresholdLabel?: string;
 }
 
-export const SimpleBarChart: React.FC<SimpleBarChartProps> = ({
+export const SimpleBarChart: React.FC<SimpleBarChartProps> = memo(({
   title,
   data,
   height = 220,
@@ -40,10 +40,11 @@ export const SimpleBarChart: React.FC<SimpleBarChartProps> = ({
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const maxVal = Math.max(
-    1,
-    ...data.map((d) => d.value + (d.secondaryValue ?? 0))
-  );
+  let maxVal = 1;
+  for (let i = 0; i < data.length; i++) {
+    const total = data[i].value + (data[i].secondaryValue ?? 0);
+    if (total > maxVal) maxVal = total;
+  }
 
   const slotW = data.length > 0 ? plotW / data.length : plotW;
   const barW = Math.max(10, Math.min(44, slotW * 0.65));
@@ -176,7 +177,7 @@ export const SimpleBarChart: React.FC<SimpleBarChartProps> = ({
       )}
     </div>
   );
-};
+});
 
 export interface ScatterPoint {
   x: number;
@@ -197,7 +198,7 @@ interface SimpleScatterChartProps {
   exportFileName?: string;
 }
 
-export const SimpleScatterChart: React.FC<SimpleScatterChartProps> = ({
+export const SimpleScatterChart: React.FC<SimpleScatterChartProps> = memo(({
   title,
   points,
   xLabel,
@@ -218,14 +219,49 @@ export const SimpleScatterChart: React.FC<SimpleScatterChartProps> = ({
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  const minX = xMin ?? (xs.length ? Math.min(...xs) : 0);
-  const maxX = xMax ?? (xs.length ? Math.max(...xs) : 1);
-  const minY = yMin ?? (ys.length ? Math.min(...ys) : 0);
-  const maxY = yMax ?? (ys.length ? Math.max(...ys) : 1);
+  const { dataMinX, dataMaxX, dataMinY, dataMaxY } = useMemo(() => {
+    let minXVal = Infinity;
+    let maxXVal = -Infinity;
+    let minYVal = Infinity;
+    let maxYVal = -Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const pt = points[i];
+      if (pt.x < minXVal) minXVal = pt.x;
+      if (pt.x > maxXVal) maxXVal = pt.x;
+      if (pt.y < minYVal) minYVal = pt.y;
+      if (pt.y > maxYVal) maxYVal = pt.y;
+    }
+    return {
+      dataMinX: minXVal,
+      dataMaxX: maxXVal,
+      dataMinY: minYVal,
+      dataMaxY: maxYVal,
+    };
+  }, [points]);
+
+  const minX = xMin ?? (points.length ? dataMinX : 0);
+  const maxX = xMax ?? (points.length ? dataMaxX : 1);
+  const minY = yMin ?? (points.length ? dataMinY : 0);
+  const maxY = yMax ?? (points.length ? dataMaxY : 1);
   const spanX = maxX - minX || 1;
   const spanY = maxY - minY || 1;
+
+  const visiblePoints = useMemo(() => {
+    const inBounds: ScatterPoint[] = [];
+    for (let i = 0; i < points.length; i++) {
+      const pt = points[i];
+      if (pt.x >= minX && pt.x <= maxX && pt.y >= minY && pt.y <= maxY) {
+        inBounds.push(pt);
+      }
+    }
+    if (inBounds.length <= 1500) return inBounds;
+    const sampled: ScatterPoint[] = [];
+    const step = inBounds.length / 1500;
+    for (let i = 0; i < 1500; i++) {
+      sampled.push(inBounds[Math.floor(i * step)]);
+    }
+    return sampled;
+  }, [points, minX, maxX, minY, maxY]);
 
   return (
     <div className="chart-card">
@@ -260,8 +296,7 @@ export const SimpleScatterChart: React.FC<SimpleScatterChartProps> = ({
             fill="#f8fafc"
             stroke="#cbd5e1"
           />
-          {points.slice(0, 1500).map((pt, i) => {
-            if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) return null;
+          {visiblePoints.map((pt, i) => {
             const px = padLeft + ((pt.x - minX) / spanX) * plotW;
             const py = padTop + plotH - ((pt.y - minY) / spanY) * plotH;
             return (
@@ -306,4 +341,4 @@ export const SimpleScatterChart: React.FC<SimpleScatterChartProps> = ({
       )}
     </div>
   );
-};
+});

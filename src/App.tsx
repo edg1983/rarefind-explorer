@@ -7,6 +7,7 @@ import {
   LoadedParquetFile,
   PedSample,
   RohParams,
+  RohRegion,
   SavedVariantEntry,
   VariantRow,
 } from './types/variant';
@@ -184,19 +185,36 @@ export const App: React.FC = () => {
     return [...set].sort();
   }, [allCandidateRows]);
 
-  const computedRohRegions = useMemo(() => {
-    const regions = [];
+  const scopedCandidateRows = useMemo(
+    () =>
+      filter.familyId === 'ALL'
+        ? allCandidateRows
+        : allCandidateRows.filter((r) => r.family_id === filter.familyId),
+    [allCandidateRows, filter.familyId]
+  );
+
+  const allComputedRohRegions = useMemo(() => {
+    const regions: RohRegion[] = [];
     for (const fid of familyIds) {
       const famRows = allCandidateRows.filter((r) => r.family_id === fid);
       const famPed = pedigreeByFamily.get(fid) ?? [];
       const famSamples =
         loadedFiles.find((f) => f.metadata.family_id === fid)?.metadata.samples ?? [];
-      regions.push(...detectClientRohRegions(famRows, famPed, famSamples, rohParams));
+      const detected = detectClientRohRegions(famRows, famPed, famSamples, rohParams);
+      for (const reg of detected) {
+        regions.push(reg);
+      }
     }
-    return filter.familyId === 'ALL'
-      ? regions
-      : regions.filter((r) => r.familyId === filter.familyId);
-  }, [familyIds, allCandidateRows, pedigreeByFamily, loadedFiles, rohParams, filter.familyId]);
+    return regions;
+  }, [familyIds, allCandidateRows, pedigreeByFamily, loadedFiles, rohParams]);
+
+  const computedRohRegions = useMemo(
+    () =>
+      filter.familyId === 'ALL'
+        ? allComputedRohRegions
+        : allComputedRohRegions.filter((r) => r.familyId === filter.familyId),
+    [allComputedRohRegions, filter.familyId]
+  );
 
   const affectedSharedBed = useMemo(
     () => computeAffectedSharedRohIntervals(uploadedRohBed, activePedigree),
@@ -231,8 +249,11 @@ export const App: React.FC = () => {
   );
 
   const funnelStages = useMemo(
-    () => computeFilterFunnel(allCandidateRows, filter, filterCtx),
-    [allCandidateRows, filter, filterCtx]
+    () =>
+      activeTab === 'funnel'
+        ? computeFilterFunnel(scopedCandidateRows, filter, filterCtx)
+        : [],
+    [activeTab, scopedCandidateRows, filter, filterCtx]
   );
 
   const handleSaveVariant = (row: VariantRow, note: string) => {
@@ -413,11 +434,7 @@ export const App: React.FC = () => {
           {activeTab === 'funnel' && (
             <FilterExplorerView
               funnelStages={funnelStages}
-              allRows={
-                filter.familyId === 'ALL'
-                  ? allCandidateRows
-                  : allCandidateRows.filter((r) => r.family_id === filter.familyId)
-              }
+              allRows={scopedCandidateRows}
               filteredRows={filteredCandidateRows}
               infoColumns={allInfoColumns}
               gadoData={gadoData}

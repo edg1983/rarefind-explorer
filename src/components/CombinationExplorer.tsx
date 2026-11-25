@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CombinationCondition,
   ImpactLevel,
@@ -25,6 +25,10 @@ export const CombinationExplorer: React.FC<CombinationExplorerProps> = ({
   const [enforceGeneralFilterOnPairs, setEnforceGeneralFilterOnPairs] = useState(true);
   const [comphetImpactReq, setComphetImpactReq] = useState<'any' | ImpactLevel>('any');
   const [minDistinctGeneVars, setMinDistinctGeneVars] = useState(2);
+  const [pairsPage, setPairsPage] = useState(0);
+  const [pairsPageSize, setPairsPageSize] = useState(25);
+  const [combosPage, setCombosPage] = useState(0);
+  const [combosPageSize, setCombosPageSize] = useState(25);
 
   const [conditions, setConditions] = useState<CombinationCondition[]>([
     {
@@ -45,27 +49,21 @@ export const CombinationExplorer: React.FC<CombinationExplorerProps> = ({
     },
   ]);
 
-  const scopedAll = useMemo(
-    () =>
-      activeFamilyId === 'ALL'
-        ? allCandidateRows
-        : allCandidateRows.filter((r) => r.family_id === activeFamilyId),
-    [allCandidateRows, activeFamilyId]
-  );
-
-  const passingKeys = useMemo(
-    () => new Set(filteredCandidateRows.map((r) => r.rowKey)),
-    [filteredCandidateRows]
-  );
+  const pairInputRows = useMemo(() => {
+    if (enforceGeneralFilterOnPairs) return filteredCandidateRows;
+    return activeFamilyId === 'ALL'
+      ? allCandidateRows
+      : allCandidateRows.filter((r) => r.family_id === activeFamilyId);
+  }, [enforceGeneralFilterOnPairs, filteredCandidateRows, allCandidateRows, activeFamilyId]);
 
   const comphetCriteriaKeys = useMemo(() => {
     if (comphetImpactReq === 'any') return undefined;
-    return new Set(scopedAll.filter((r) => r.impact === comphetImpactReq).map((r) => r.rowKey));
-  }, [scopedAll, comphetImpactReq]);
+    return new Set(pairInputRows.filter((r) => r.impact === comphetImpactReq).map((r) => r.rowKey));
+  }, [pairInputRows, comphetImpactReq]);
 
   const compHetResult = useMemo(
-    () => extractCompHetPairs(scopedAll, passingKeys, comphetCriteriaKeys),
-    [scopedAll, passingKeys, comphetCriteriaKeys]
+    () => extractCompHetPairs(pairInputRows, undefined, comphetCriteriaKeys),
+    [pairInputRows, comphetCriteriaKeys]
   );
 
   const displayedPairs = useMemo(() => {
@@ -76,6 +74,30 @@ export const CombinationExplorer: React.FC<CombinationExplorerProps> = ({
   const comboMatches = useMemo(
     () => findGeneCombinations(filteredCandidateRows, conditions, minDistinctGeneVars),
     [filteredCandidateRows, conditions, minDistinctGeneVars]
+  );
+
+  useEffect(() => {
+    setPairsPage(0);
+  }, [enforceGeneralFilterOnPairs, comphetImpactReq, activeFamilyId, filteredCandidateRows, allCandidateRows]);
+
+  useEffect(() => {
+    setCombosPage(0);
+  }, [filteredCandidateRows, conditions, minDistinctGeneVars, activeFamilyId]);
+
+  const totalPairPages = Math.max(1, Math.ceil(displayedPairs.length / pairsPageSize));
+  const safePairsPage = Math.min(pairsPage, totalPairPages - 1);
+  const pagedPairs = useMemo(
+    () =>
+      displayedPairs.slice(safePairsPage * pairsPageSize, (safePairsPage + 1) * pairsPageSize),
+    [displayedPairs, safePairsPage, pairsPageSize]
+  );
+
+  const totalComboPages = Math.max(1, Math.ceil(comboMatches.length / combosPageSize));
+  const safeCombosPage = Math.min(combosPage, totalComboPages - 1);
+  const pagedCombos = useMemo(
+    () =>
+      comboMatches.slice(safeCombosPage * combosPageSize, (safeCombosPage + 1) * combosPageSize),
+    [comboMatches, safeCombosPage, combosPageSize]
   );
 
   const updateCond = (id: string, patch: Partial<CombinationCondition>) => {
@@ -147,53 +169,94 @@ export const CombinationExplorer: React.FC<CombinationExplorerProps> = ({
         {displayedPairs.length === 0 ? (
           <p className="empty-box">No qualifying compound heterozygote pairs found.</p>
         ) : (
-          <div className="table-scroll">
-            <table className="data-table" data-testid="comphet-pairs-table">
-              <thead>
-                <tr>
-                  <th>Family</th>
-                  <th>Gene</th>
-                  <th>Pair Class</th>
-                  <th>Partner 1</th>
-                  <th>Partner 2</th>
-                  <th>Trans Genotypes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {displayedPairs.map((pair) => (
-                  <tr key={pair.id}>
-                    <td>{pair.familyId}</td>
-                    <td><strong>{pair.geneSymbol}</strong></td>
-                    <td>
-                      <span className="badge badge-model">{pair.pairType}</span>
-                      {pair.involvesClosest && <span className="badge badge-closest">Closest</span>}
-                      {pair.involvesControlled && (
-                        <span className="badge badge-controlled">Controlled</span>
-                      )}
-                    </td>
-                    <td>
-                      <div className="mono-small">{pair.variant1.variant_id}</div>
-                      <div className="muted-small">
-                        {pair.variant1.link_source} · {pair.variant1.impact ?? '—'} ·{' '}
-                        {pair.variant1.consequence ?? '—'}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="mono-small">{pair.variant2.variant_id}</div>
-                      <div className="muted-small">
-                        {pair.variant2.link_source} · {pair.variant2.impact ?? '—'} ·{' '}
-                        {pair.variant2.consequence ?? '—'}
-                      </div>
-                    </td>
-                    <td className="mono-small">
-                      <div>P1: {formatGenotypesSummary(pair.variant1)}</div>
-                      <div>P2: {formatGenotypesSummary(pair.variant2)}</div>
-                    </td>
+          <>
+            <div className="table-scroll">
+              <table className="data-table" data-testid="comphet-pairs-table">
+                <thead>
+                  <tr>
+                    <th>Family</th>
+                    <th>Gene</th>
+                    <th>Pair Class</th>
+                    <th>Partner 1</th>
+                    <th>Partner 2</th>
+                    <th>Trans Genotypes</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {pagedPairs.map((pair) => (
+                    <tr key={pair.id}>
+                      <td>{pair.familyId}</td>
+                      <td><strong>{pair.geneSymbol}</strong></td>
+                      <td>
+                        <span className="badge badge-model">{pair.pairType}</span>
+                        {pair.involvesClosest && <span className="badge badge-closest">Closest</span>}
+                        {pair.involvesControlled && (
+                          <span className="badge badge-controlled">Controlled</span>
+                        )}
+                      </td>
+                      <td>
+                        <div className="mono-small">{pair.variant1.variant_id}</div>
+                        <div className="muted-small">
+                          {pair.variant1.link_source} · {pair.variant1.impact ?? '—'} ·{' '}
+                          {pair.variant1.consequence ?? '—'}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="mono-small">{pair.variant2.variant_id}</div>
+                        <div className="muted-small">
+                          {pair.variant2.link_source} · {pair.variant2.impact ?? '—'} ·{' '}
+                          {pair.variant2.consequence ?? '—'}
+                        </div>
+                      </td>
+                      <td className="mono-small">
+                        <div>P1: {formatGenotypesSummary(pair.variant1)}</div>
+                        <div>P2: {formatGenotypesSummary(pair.variant2)}</div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="pagination-bar" data-testid="comphet-pagination">
+              <div>
+                Page {safePairsPage + 1} of {totalPairPages} ({displayedPairs.length} total pairs)
+              </div>
+              <div className="btn-row-tight">
+                <select
+                  aria-label="Compound-het pairs rows per page"
+                  data-testid="comphet-page-size"
+                  value={pairsPageSize}
+                  onChange={(e) => {
+                    setPairsPageSize(Number(e.target.value));
+                    setPairsPage(0);
+                  }}
+                >
+                  <option value={25}>25 / page</option>
+                  <option value={50}>50 / page</option>
+                  <option value={100}>100 / page</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  data-testid="comphet-prev-btn"
+                  disabled={safePairsPage === 0}
+                  onClick={() => setPairsPage(safePairsPage - 1)}
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  data-testid="comphet-next-btn"
+                  disabled={safePairsPage >= totalPairPages - 1}
+                  onClick={() => setPairsPage(safePairsPage + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
 
@@ -310,38 +373,79 @@ export const CombinationExplorer: React.FC<CombinationExplorerProps> = ({
         {comboMatches.length === 0 ? (
           <p className="empty-box">No genes match all selected combination conditions.</p>
         ) : (
-          <div className="table-scroll">
-            <table className="data-table compact" data-testid="gene-combinations-table">
-              <thead>
-                <tr>
-                  <th>Family</th>
-                  <th>Gene</th>
-                  <th>Distinct Variants</th>
-                  <th>Source Types</th>
-                  <th>Models</th>
-                  <th>Provenance Summary</th>
-                </tr>
-              </thead>
-              <tbody>
-                {comboMatches.map((m) => (
-                  <tr key={`${m.familyId}::${m.geneSymbol}`}>
-                    <td>{m.familyId}</td>
-                    <td><strong>{m.geneSymbol}</strong></td>
-                    <td>{m.distinctVariants}</td>
-                    <td>{m.sourceTypes.join(', ')}</td>
-                    <td>{m.models.join(', ')}</td>
-                    <td>
-                      {m.hasCoding && <span className="badge badge-coding">Coding</span>}{' '}
-                      {m.hasClosestReg && <span className="badge badge-closest">Closest</span>}{' '}
-                      {m.hasControlledReg && (
-                        <span className="badge badge-controlled">Controlled</span>
-                      )}
-                    </td>
+          <>
+            <div className="table-scroll">
+              <table className="data-table compact" data-testid="gene-combinations-table">
+                <thead>
+                  <tr>
+                    <th>Family</th>
+                    <th>Gene</th>
+                    <th>Distinct Variants</th>
+                    <th>Source Types</th>
+                    <th>Models</th>
+                    <th>Provenance Summary</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {pagedCombos.map((m) => (
+                    <tr key={`${m.familyId}::${m.geneSymbol}`}>
+                      <td>{m.familyId}</td>
+                      <td><strong>{m.geneSymbol}</strong></td>
+                      <td>{m.distinctVariants}</td>
+                      <td>{m.sourceTypes.join(', ')}</td>
+                      <td>{m.models.join(', ')}</td>
+                      <td>
+                        {m.hasCoding && <span className="badge badge-coding">Coding</span>}{' '}
+                        {m.hasClosestReg && <span className="badge badge-closest">Closest</span>}{' '}
+                        {m.hasControlledReg && (
+                          <span className="badge badge-controlled">Controlled</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="pagination-bar" data-testid="combos-pagination">
+              <div>
+                Page {safeCombosPage + 1} of {totalComboPages} ({comboMatches.length} total genes)
+              </div>
+              <div className="btn-row-tight">
+                <select
+                  aria-label="Gene combinations rows per page"
+                  data-testid="combos-page-size"
+                  value={combosPageSize}
+                  onChange={(e) => {
+                    setCombosPageSize(Number(e.target.value));
+                    setCombosPage(0);
+                  }}
+                >
+                  <option value={25}>25 / page</option>
+                  <option value={50}>50 / page</option>
+                  <option value={100}>100 / page</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  data-testid="combos-prev-btn"
+                  disabled={safeCombosPage === 0}
+                  onClick={() => setCombosPage(safeCombosPage - 1)}
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  data-testid="combos-next-btn"
+                  disabled={safeCombosPage >= totalComboPages - 1}
+                  onClick={() => setCombosPage(safeCombosPage + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>

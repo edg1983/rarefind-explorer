@@ -13,7 +13,11 @@ import {
 } from '../types/variant';
 import { classifyZygosity, genotypeToDosageCode, normalizeChromName } from './genotypes';
 import { matchGadoForRow } from './gado';
-import { variantOverlapsIntervals } from './roh';
+import {
+  buildIntervalIndex,
+  IntervalIndex,
+  variantOverlapsIndexedIntervals,
+} from './roh';
 
 const LAST_FILTERS_STORAGE_KEY = 'variant_explorer_last_filters_v1';
 
@@ -598,16 +602,34 @@ export function filterVariants(
   filter: FilterState,
   ctx: FilterEvaluationContext
 ): VariantRow[] {
+  const customBedIndex =
+    filter.customBedOnly && ctx.customBedIntervals.length > 0
+      ? buildIntervalIndex(ctx.customBedIntervals)
+      : null;
+
+  const minBp = filter.minRohKb * 1000;
+  const rohIndexByFamily = new Map<string, IntervalIndex>();
+  const getRohIndex = (familyId: string): IntervalIndex => {
+    let cached = rohIndexByFamily.get(familyId);
+    if (!cached) {
+      const famRoh = resolveRohForFamily(ctx.rohIntervalsByFamily, familyId);
+      const eligible = famRoh.filter((iv) => iv.end - iv.start + 1 >= minBp);
+      cached = buildIntervalIndex(eligible);
+      rohIndexByFamily.set(familyId, cached);
+    }
+    return cached;
+  };
+
   return rows.filter((row) => {
     if (filter.familyId !== 'ALL' && row.family_id !== filter.familyId) return false;
-    if (filter.customBedOnly && ctx.customBedIntervals.length > 0) {
-      if (!variantOverlapsIntervals(row, ctx.customBedIntervals)) return false;
+    if (customBedIndex && !variantOverlapsIndexedIntervals(row, customBedIndex)) {
+      return false;
     }
     if (filter.rohOnly) {
-      const famRoh = resolveRohForFamily(ctx.rohIntervalsByFamily, row.family_id);
-      const minBp = filter.minRohKb * 1000;
-      const eligible = famRoh.filter((iv) => iv.end - iv.start + 1 >= minBp);
-      if (!hasRowInfoRohFlag(row, filter.minRohKb) && !variantOverlapsIntervals(row, eligible)) {
+      if (
+        !hasRowInfoRohFlag(row, filter.minRohKb) &&
+        !variantOverlapsIndexedIntervals(row, getRohIndex(row.family_id))
+      ) {
         return false;
       }
     }
@@ -699,20 +721,34 @@ export function computeFilterFunnel(
     filter.familyId === 'ALL' ? rows : rows.filter((r) => r.family_id === filter.familyId);
   const stages: FunnelStage[] = [makeFunnelStage('Unfiltered', scoped)];
 
-  const afterBed =
+  const customBedIndex =
     filter.customBedOnly && ctx.customBedIntervals.length > 0
-      ? scoped.filter((r) => variantOverlapsIntervals(r, ctx.customBedIntervals))
-      : scoped;
+      ? buildIntervalIndex(ctx.customBedIntervals)
+      : null;
+  const afterBed = customBedIndex
+    ? scoped.filter((r) => variantOverlapsIndexedIntervals(r, customBedIndex))
+    : scoped;
   stages.push(makeFunnelStage('Custom BED', afterBed));
 
   const minBp = filter.minRohKb * 1000;
+  const rohIndexByFamily = new Map<string, IntervalIndex>();
+  const getRohIndex = (familyId: string): IntervalIndex => {
+    let cached = rohIndexByFamily.get(familyId);
+    if (!cached) {
+      const famRoh = resolveRohForFamily(ctx.rohIntervalsByFamily, familyId).filter(
+        (iv) => iv.end - iv.start + 1 >= minBp
+      );
+      cached = buildIntervalIndex(famRoh);
+      rohIndexByFamily.set(familyId, cached);
+    }
+    return cached;
+  };
   const afterRoh = filter.rohOnly
-    ? afterBed.filter((r) => {
-        const famRoh = resolveRohForFamily(ctx.rohIntervalsByFamily, r.family_id).filter(
-          (iv) => iv.end - iv.start + 1 >= minBp
-        );
-        return hasRowInfoRohFlag(r, filter.minRohKb) || variantOverlapsIntervals(r, famRoh);
-      })
+    ? afterBed.filter(
+        (r) =>
+          hasRowInfoRohFlag(r, filter.minRohKb) ||
+          variantOverlapsIndexedIntervals(r, getRohIndex(r.family_id))
+      )
     : afterBed;
   stages.push(makeFunnelStage('ROH', afterRoh));
 

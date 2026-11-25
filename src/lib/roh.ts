@@ -50,6 +50,64 @@ export function parseBedText(text: string): { intervals: BedInterval[]; warnings
   return { intervals, warnings };
 }
 
+export type IntervalIndex = Map<string, BedInterval[]>;
+
+export function buildIntervalIndex(intervals: BedInterval[]): IntervalIndex {
+  const byChrom = new Map<string, BedInterval[]>();
+  for (let i = 0; i < intervals.length; i++) {
+    const iv = intervals[i];
+    const key = normalizeChromName(iv.chrom);
+    let list = byChrom.get(key);
+    if (!list) {
+      list = [];
+      byChrom.set(key, list);
+    }
+    list.push(iv);
+  }
+
+  for (const [chrom, list] of byChrom.entries()) {
+    if (list.length <= 1) continue;
+    list.sort((a, b) => a.start - b.start || a.end - b.end);
+    const merged: BedInterval[] = [{ ...list[0] }];
+    for (let i = 1; i < list.length; i++) {
+      const prev = merged[merged.length - 1];
+      const curr = list[i];
+      if (curr.start <= prev.end) {
+        if (curr.end > prev.end) prev.end = curr.end;
+      } else {
+        merged.push({ ...curr });
+      }
+    }
+    byChrom.set(chrom, merged);
+  }
+  return byChrom;
+}
+
+export function variantOverlapsIndexedIntervals(
+  row: VariantRow,
+  index: IntervalIndex
+): boolean {
+  if (index.size === 0) return false;
+  const list = index.get(normalizeChromName(row.chrom));
+  if (!list || list.length === 0) return false;
+  const vStart = row.pos;
+  const vEnd = Math.max(row.pos, row.end);
+
+  let lo = 0;
+  let hi = list.length - 1;
+  let idx = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (list[mid].start <= vEnd) {
+      idx = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return idx >= 0 && list[idx].end >= vStart;
+}
+
 export function variantOverlapsIntervals(row: VariantRow, intervals: BedInterval[]): boolean {
   if (intervals.length === 0) return false;
   const vChrom = normalizeChromName(row.chrom);

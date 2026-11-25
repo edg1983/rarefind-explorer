@@ -66,6 +66,10 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
   // Custom gene list input
   const [customGeneInput, setCustomGeneInput] = useState('');
   const [gadoError, setGadoError] = useState<string | null>(null);
+  const [genesPage, setGenesPage] = useState(0);
+  const [genesPageSize, setGenesPageSize] = useState(25);
+  const [detailPage, setDetailPage] = useState(0);
+  const [detailPageSize, setDetailPageSize] = useState(25);
 
   useEffect(() => {
     if (gadoFolderRef.current) {
@@ -251,13 +255,27 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
       }
     }
 
-    return [...map.values()].sort(
-      (a, b) =>
-        (b.gadoZscore ?? -999) - (a.gadoZscore ?? -999) ||
-        b.variantIds.size - a.variantIds.size ||
-        a.geneSymbol.localeCompare(b.geneSymbol)
-    );
+    return [...map.values()].sort((a, b) => {
+      const zDiff = (b.gadoZscore ?? -999) - (a.gadoZscore ?? -999);
+      if (zDiff !== 0) return zDiff;
+      const vDiff = b.variantIds.size - a.variantIds.size;
+      if (vDiff !== 0) return vDiff;
+      if (a.geneSymbol !== b.geneSymbol) return a.geneSymbol < b.geneSymbol ? -1 : 1;
+      return 0;
+    });
   }, [filteredRows, gadoData]);
+
+  useEffect(() => {
+    setGenesPage(0);
+  }, [filteredRows, gadoData, activeFamilyId]);
+
+  const totalGenePages = Math.max(1, Math.ceil(geneSummaries.length / genesPageSize));
+  const safeGenesPage = Math.min(genesPage, totalGenePages - 1);
+  const pagedGeneSummaries = useMemo(
+    () =>
+      geneSummaries.slice(safeGenesPage * genesPageSize, (safeGenesPage + 1) * genesPageSize),
+    [geneSummaries, safeGenesPage, genesPageSize]
+  );
 
   // GADO Z-score histogram
   const gadoHistData: BarDatum[] = useMemo(() => {
@@ -297,6 +315,21 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
         (activeFamilyId === 'ALL' || r.family_id === activeFamilyId)
     );
   }, [allRows, selectedGene, activeFamilyId]);
+
+  useEffect(() => {
+    setDetailPage(0);
+  }, [selectedGene, allRows, activeFamilyId]);
+
+  const totalDetailPages = Math.max(1, Math.ceil(selectedGeneRows.length / detailPageSize));
+  const safeDetailPage = Math.min(detailPage, totalDetailPages - 1);
+  const pagedSelectedGeneRows = useMemo(
+    () =>
+      selectedGeneRows.slice(
+        safeDetailPage * detailPageSize,
+        (safeDetailPage + 1) * detailPageSize
+      ),
+    [selectedGeneRows, safeDetailPage, detailPageSize]
+  );
 
   const addCustomGenesFromText = (text: string) => {
     const tokens = text
@@ -653,57 +686,95 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
         {geneSummaries.length === 0 ? (
           <p className="empty-box">No gene-linked candidate variants match current filters.</p>
         ) : (
-          <div className="table-scroll">
-            <table className="data-table" data-testid="genes-summary-table">
-              <thead>
-                <tr>
-                  <th>Family</th>
-                  <th>Gene</th>
-                  <th>Ensembl</th>
-                  <th>Distinct Vars</th>
-                  <th>Models</th>
-                  <th>Provenance</th>
-                  <th>Max Impact</th>
-                  <th>GADO Z</th>
-                  <th>GADO Rank</th>
-                  <th>GADO %</th>
-                </tr>
-              </thead>
-              <tbody>
-                {geneSummaries.map((g) => (
-                  <tr
-                    key={`${g.familyId}::${g.geneSymbol}`}
-                    className={selectedGene === g.geneSymbol ? 'row-selected' : ''}
-                  >
-                    <td>{g.familyId}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="link-btn"
-                        onClick={() => onSelectGene(g.geneSymbol)}
-                      >
-                        <strong>{g.geneSymbol}</strong>
-                      </button>
-                    </td>
-                    <td className="mono-small">{g.ensemblId ?? '—'}</td>
-                    <td>{g.variantIds.size}</td>
-                    <td>{[...g.models].join(', ')}</td>
-                    <td>
-                      {g.hasCoding && <span className="badge badge-coding">Coding</span>}{' '}
-                      {g.hasClosest && <span className="badge badge-closest">Closest</span>}{' '}
-                      {g.hasControlled && (
-                        <span className="badge badge-controlled">Controlled</span>
-                      )}
-                    </td>
-                    <td>{g.maxImpact ?? '—'}</td>
-                    <td>{g.gadoZscore !== null ? formatGadoZscore(g.gadoZscore) : '—'}</td>
-                    <td>{g.gadoRank ?? '—'}</td>
-                    <td>{g.gadoPerc !== null ? `${(g.gadoPerc * 100).toFixed(1)}%` : '—'}</td>
+          <>
+            <div className="table-scroll">
+              <table className="data-table" data-testid="genes-summary-table">
+                <thead>
+                  <tr>
+                    <th>Family</th>
+                    <th>Gene</th>
+                    <th>Ensembl</th>
+                    <th>Distinct Vars</th>
+                    <th>Models</th>
+                    <th>Provenance</th>
+                    <th>Max Impact</th>
+                    <th>GADO Z</th>
+                    <th>GADO Rank</th>
+                    <th>GADO %</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {pagedGeneSummaries.map((g) => (
+                    <tr
+                      key={`${g.familyId}::${g.geneSymbol}`}
+                      className={selectedGene === g.geneSymbol ? 'row-selected' : ''}
+                    >
+                      <td>{g.familyId}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => onSelectGene(g.geneSymbol)}
+                        >
+                          <strong>{g.geneSymbol}</strong>
+                        </button>
+                      </td>
+                      <td className="mono-small">{g.ensemblId ?? '—'}</td>
+                      <td>{g.variantIds.size}</td>
+                      <td>{[...g.models].join(', ')}</td>
+                      <td>
+                        {g.hasCoding && <span className="badge badge-coding">Coding</span>}{' '}
+                        {g.hasClosest && <span className="badge badge-closest">Closest</span>}{' '}
+                        {g.hasControlled && (
+                          <span className="badge badge-controlled">Controlled</span>
+                        )}
+                      </td>
+                      <td>{g.maxImpact ?? '—'}</td>
+                      <td>{g.gadoZscore !== null ? formatGadoZscore(g.gadoZscore) : '—'}</td>
+                      <td>{g.gadoRank ?? '—'}</td>
+                      <td>{g.gadoPerc !== null ? `${(g.gadoPerc * 100).toFixed(1)}%` : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="pagination-bar" data-testid="genes-pagination">
+              <div>
+                Page {safeGenesPage + 1} of {totalGenePages} ({geneSummaries.length} total genes)
+              </div>
+              <div className="btn-row-tight">
+                <select
+                  aria-label="Genes per page"
+                  value={genesPageSize}
+                  onChange={(e) => {
+                    setGenesPageSize(Number(e.target.value));
+                    setGenesPage(0);
+                  }}
+                >
+                  <option value={25}>25 / page</option>
+                  <option value={50}>50 / page</option>
+                  <option value={100}>100 / page</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  disabled={safeGenesPage === 0}
+                  onClick={() => setGenesPage(safeGenesPage - 1)}
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  disabled={safeGenesPage >= totalGenePages - 1}
+                  onClick={() => setGenesPage(safeGenesPage + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
 
@@ -731,7 +802,7 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {selectedGeneRows.map((r) => (
+                {pagedSelectedGeneRows.map((r) => (
                   <tr key={r.rowKey}>
                     <td>{r.family_id}</td>
                     <td className="mono-small">{r.variant_id}</td>
@@ -758,6 +829,43 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
               </tbody>
             </table>
           </div>
+          {selectedGeneRows.length > 0 && (
+            <div className="pagination-bar" data-testid="gene-detail-pagination">
+              <div>
+                Page {safeDetailPage + 1} of {totalDetailPages} ({selectedGeneRows.length} total rows)
+              </div>
+              <div className="btn-row-tight">
+                <select
+                  aria-label="Gene detail rows per page"
+                  value={detailPageSize}
+                  onChange={(e) => {
+                    setDetailPageSize(Number(e.target.value));
+                    setDetailPage(0);
+                  }}
+                >
+                  <option value={25}>25 / page</option>
+                  <option value={50}>50 / page</option>
+                  <option value={100}>100 / page</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  disabled={safeDetailPage === 0}
+                  onClick={() => setDetailPage(safeDetailPage - 1)}
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  disabled={safeDetailPage >= totalDetailPages - 1}
+                  onClick={() => setDetailPage(safeDetailPage + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

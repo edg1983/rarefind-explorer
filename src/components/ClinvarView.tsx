@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { VariantRow } from '../types/variant';
 import { formatGenotypesSummary } from '../lib/genotypes';
 import { serializeVariantsTable, triggerTextDownload } from '../lib/export';
@@ -11,6 +11,8 @@ interface ClinvarViewProps {
 export const ClinvarView: React.FC<ClinvarViewProps> = ({ clinvarRows, activeFamilyId }) => {
   const [filterMode, setFilterMode] = useState<'all' | 'rescued' | 'passed'>('all');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
 
   const scoped = useMemo(() => {
     return clinvarRows.filter((r) => {
@@ -34,6 +36,17 @@ export const ClinvarView: React.FC<ClinvarViewProps> = ({ clinvarRows, activeFam
           !r.passed_configured_filters
       ).length,
     [clinvarRows, activeFamilyId]
+  );
+
+  useEffect(() => {
+    setPage(0);
+  }, [clinvarRows, activeFamilyId, filterMode, search]);
+
+  const totalPages = Math.max(1, Math.ceil(scoped.length / pageSize));
+  const safePage = Math.min(page, totalPages - 1);
+  const pagedScoped = useMemo(
+    () => scoped.slice(safePage * pageSize, (safePage + 1) * pageSize),
+    [scoped, safePage, pageSize]
   );
 
   return (
@@ -100,48 +113,86 @@ export const ClinvarView: React.FC<ClinvarViewProps> = ({ clinvarRows, activeFam
             No ClinVar Pathogenic / Likely Pathogenic variants loaded for this view.
           </p>
         ) : (
-          <div className="table-scroll">
-            <table className="data-table" data-testid="clinvar-table">
-              <thead>
-                <tr>
-                  <th>Family</th>
-                  <th>Cohort Filter Status</th>
-                  <th>Variant</th>
-                  <th>Gene</th>
-                  <th>ClinVar Sig</th>
-                  <th>Consequence / Impact</th>
-                  <th>Inheritance</th>
-                  <th>Genotypes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {scoped.map((r) => (
-                  <tr key={r.rowKey}>
-                    <td>{r.family_id}</td>
-                    <td>
-                      {r.passed_configured_filters ? (
-                        <span className="badge badge-pass" data-testid="clinvar-badge-passed">
-                          Passed Filters
-                        </span>
-                      ) : (
-                        <span className="badge badge-rescued" data-testid="clinvar-badge-rescued">
-                          Rescued / Filtered Out by Cohort Filters
-                        </span>
-                      )}
-                    </td>
-                    <td className="mono-small">{r.variant_id}</td>
-                    <td><strong>{r.gene_symbol ?? '—'}</strong></td>
-                    <td>{r.clinvar_sig ?? '—'}</td>
-                    <td>
-                      {r.impact ?? '—'} · {r.consequence ?? '—'}
-                    </td>
-                    <td>{r.inheritance_models || '—'}</td>
-                    <td className="mono-small">{formatGenotypesSummary(r)}</td>
+          <>
+            <div className="table-scroll">
+              <table className="data-table" data-testid="clinvar-table">
+                <thead>
+                  <tr>
+                    <th>Family</th>
+                    <th>Cohort Filter Status</th>
+                    <th>Variant</th>
+                    <th>Gene</th>
+                    <th>ClinVar Sig</th>
+                    <th>Consequence / Impact</th>
+                    <th>Inheritance</th>
+                    <th>Genotypes</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {pagedScoped.map((r) => (
+                    <tr key={r.rowKey}>
+                      <td>{r.family_id}</td>
+                      <td>
+                        {r.passed_configured_filters ? (
+                          <span className="badge badge-pass" data-testid="clinvar-badge-passed">
+                            Passed Filters
+                          </span>
+                        ) : (
+                          <span className="badge badge-rescued" data-testid="clinvar-badge-rescued">
+                            Rescued / Filtered Out by Cohort Filters
+                          </span>
+                        )}
+                      </td>
+                      <td className="mono-small">{r.variant_id}</td>
+                      <td><strong>{r.gene_symbol ?? '—'}</strong></td>
+                      <td>{r.clinvar_sig ?? '—'}</td>
+                      <td>
+                        {r.impact ?? '—'} · {r.consequence ?? '—'}
+                      </td>
+                      <td>{r.inheritance_models || '—'}</td>
+                      <td className="mono-small">{formatGenotypesSummary(r)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="pagination-bar" data-testid="clinvar-pagination">
+              <div>
+                Page {safePage + 1} of {totalPages} ({scoped.length} total variants)
+              </div>
+              <div className="btn-row-tight">
+                <select
+                  aria-label="ClinVar rows per page"
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(0);
+                  }}
+                >
+                  <option value={25}>25 / page</option>
+                  <option value={50}>50 / page</option>
+                  <option value={100}>100 / page</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  disabled={safePage === 0}
+                  onClick={() => setPage(safePage - 1)}
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  disabled={safePage >= totalPages - 1}
+                  onClick={() => setPage(safePage + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>

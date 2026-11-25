@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BedInterval, FilterState, PedSample, RohParams, RohRegion } from '../types/variant';
 import { parseBedText, summarizeRohRegions } from '../lib/roh';
 import { BarDatum, SimpleBarChart } from './SvgChart';
@@ -31,6 +31,20 @@ export const RohView: React.FC<RohViewProps> = ({
   pedigree,
 }) => {
   const [bedWarnings, setBedWarnings] = useState<string[]>([]);
+  const [rohPage, setRohPage] = useState(0);
+  const [rohPageSize, setRohPageSize] = useState(25);
+
+  useEffect(() => {
+    setRohPage(0);
+  }, [computedRohRegions]);
+
+  const totalRohPages = Math.max(1, Math.ceil(computedRohRegions.length / rohPageSize));
+  const safeRohPage = Math.min(rohPage, totalRohPages - 1);
+  const pagedRohRegions = useMemo(
+    () =>
+      computedRohRegions.slice(safeRohPage * rohPageSize, (safeRohPage + 1) * rohPageSize),
+    [computedRohRegions, safeRohPage, rohPageSize]
+  );
 
   const bedSamples = useMemo(() => {
     const s = new Set<string>();
@@ -263,38 +277,76 @@ export const RohView: React.FC<RohViewProps> = ({
             {Math.round(rohParams.minSpanBp / 1000)}+ kb span).
           </p>
         ) : (
-          <div className="table-scroll">
-            <table className="data-table compact" data-testid="roh-regions-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Family</th>
-                  <th>Sample</th>
-                  <th>Region</th>
-                  <th>Length (kb)</th>
-                  <th>Hom Variants</th>
-                  <th>Hom Ratio</th>
-                  <th>Genes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {computedRohRegions.map((r) => (
-                  <tr key={r.id}>
-                    <td>{r.id}</td>
-                    <td>{r.familyId}</td>
-                    <td>{r.sampleId}</td>
-                    <td className="mono-small">
-                      {r.chrom}:{r.start.toLocaleString()}-{r.end.toLocaleString()}
-                    </td>
-                    <td>{(r.lengthBp / 1000).toFixed(1)}</td>
-                    <td>{r.variantCount}</td>
-                    <td>{(r.homRatio * 100).toFixed(0)}%</td>
-                    <td>{r.genes.join(', ') || '—'}</td>
+          <>
+            <div className="table-scroll">
+              <table className="data-table compact" data-testid="roh-regions-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Family</th>
+                    <th>Sample</th>
+                    <th>Region</th>
+                    <th>Length (kb)</th>
+                    <th>Hom Variants</th>
+                    <th>Hom Ratio</th>
+                    <th>Genes</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {pagedRohRegions.map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.id}</td>
+                      <td>{r.familyId}</td>
+                      <td>{r.sampleId}</td>
+                      <td className="mono-small">
+                        {r.chrom}:{r.start.toLocaleString()}-{r.end.toLocaleString()}
+                      </td>
+                      <td>{(r.lengthBp / 1000).toFixed(1)}</td>
+                      <td>{r.variantCount}</td>
+                      <td>{(r.homRatio * 100).toFixed(0)}%</td>
+                      <td>{r.genes.join(', ') || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="pagination-bar" data-testid="roh-pagination">
+              <div>
+                Page {safeRohPage + 1} of {totalRohPages} ({computedRohRegions.length} total regions)
+              </div>
+              <div className="btn-row-tight">
+                <select
+                  aria-label="ROH regions per page"
+                  value={rohPageSize}
+                  onChange={(e) => {
+                    setRohPageSize(Number(e.target.value));
+                    setRohPage(0);
+                  }}
+                >
+                  <option value={25}>25 / page</option>
+                  <option value={50}>50 / page</option>
+                  <option value={100}>100 / page</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  disabled={safeRohPage === 0}
+                  onClick={() => setRohPage(safeRohPage - 1)}
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  className="btn-xs"
+                  disabled={safeRohPage >= totalRohPages - 1}
+                  onClick={() => setRohPage(safeRohPage + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>

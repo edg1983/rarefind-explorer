@@ -194,6 +194,174 @@ export function isClinVarPathogenicOrLikelyPathogenic(sig: string | null): boole
   return lower.includes('pathogenic');
 }
 
+const FLANKING_OR_REGULATORY_CSQ = new Set([
+  'upstream_gene_variant',
+  'downstream_gene_variant',
+  'intergenic_region',
+  'intergenic_variant',
+  'regulatory_region_variant',
+  'tf_binding_site_variant',
+  'sequence_feature',
+]);
+
+const CLINVAR_GENE_INFO_KEYS = [
+  'info_GENEINFO',
+  'info_geneinfo',
+  'GENEINFO',
+  'geneinfo',
+  'info_CLNGENE',
+  'info_clngene',
+  'CLNGENE',
+  'clngene',
+  'info_clinvar_gene',
+  'clinvar_gene',
+];
+
+/**
+ * Extract official gene symbols reported directly by ClinVar (e.g. NCBI `GENEINFO=VWA1:64856|...`).
+ */
+export function extractClinVarDatabaseGenes(row: VariantRow): string[] {
+  let rawVal: unknown = null;
+  for (const key of CLINVAR_GENE_INFO_KEYS) {
+    if (key in row.infoColumns && row.infoColumns[key] !== null && row.infoColumns[key] !== '') {
+      rawVal = row.infoColumns[key];
+      break;
+    }
+    const bare = key.replace(/^info_/i, '');
+    if (bare in row.infoMap && row.infoMap[bare] !== null && row.infoMap[bare] !== '') {
+      rawVal = row.infoMap[bare];
+      break;
+    }
+  }
+  if (rawVal === null || rawVal === undefined) {
+    // Case-insensitive scan across infoColumns/infoMap for GENEINFO / CLNGENE
+    for (const [k, v] of Object.entries(row.infoColumns)) {
+      if (v === null || v === '') continue;
+      const kl = k.toLowerCase();
+      if (kl === 'info_geneinfo' || kl === 'info_clngene' || kl === 'info_clinvar_gene') {
+        rawVal = v;
+        break;
+      }
+    }
+  }
+  if (rawVal === null || rawVal === undefined) return [];
+  const text = String(rawVal).trim();
+  if (!text || text === '.') return [];
+
+  const genes = new Set<string>();
+  for (const part of text.split(/[|,;&\s]+/)) {
+    const trimmed = part.trim();
+    if (!trimmed || trimmed === '.') continue;
+    // NCBI GENEINFO format is SYMBOL:ENTREZ_ID
+    const sym = trimmed.split(':')[0].trim().toUpperCase();
+    if (sym && sym !== '.') {
+      genes.add(sym);
+    }
+  }
+  return [...genes];
+}
+
+function isDirectCodingOrGenicLink(row: VariantRow): boolean {
+  const ls = (row.link_source ?? '').toLowerCase();
+  return ls === '' || ls === 'none' || ls === 'coding' || ls.startsWith('coding');
+}
+
+function hasDirectIntragenicConsequence(row: VariantRow): boolean {
+  if (!row.consequence || !row.consequence.trim()) return true;
+  const tokens = row.consequence
+    .split('&')
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+  return tokens.some((tok) => {
+    const lower = tok.toLowerCase();
+    if (lower.startsWith('greendb-')) return false;
+    return !FLANKING_OR_REGULATORY_CSQ.has(lower);
+  });
+}
+
+/**
+ * Filter ClinVar P/LP rows so each variant is represented ONLY for its relevant database
+ * gene(s), rather than duplicated across all distant GREEN-DB regulatory-linked genes or
+ * flanking `upstream_gene_variant` / `downstream_gene_variant` genes.
+ *
+ * Precedence per `(family_id, variant_id, alt_allele)`:
+ * 1. Explicit ClinVar database gene annotation (`GENEINFO` / `CLNGENE` / `clinvar_gene`) if present and matching.
+ * 2. Direct coding/genic transcript annotations (excluding purely regulatory GREEN-DB links).
+ * 3. Direct intragenic consequences (excluding flanking `upstream_gene_variant` / `downstream_gene_variant` / `intergenic_region` when any intragenic transcript hit exists).
+ * 4. Functional impacts (`HIGH`/`MODERATE`/`LOW`) over overlapping `MODIFIER` genes when multiple intragenic genes overlap.
+ */
+export function filterRelevantClinvarRows(clinvarRows: VariantRow[]): VariantRow[] {
+  if (clinvarRows.length === 0) return [];
+
+  const groups = new Map<string, VariantRow[]>();
+  const order: string[] = [];
+
+  for (const row of clinvarRows) {
+    const key = `${row.family_id}::${row.variant_id}::${row.alt_allele}`;
+    let bucket = groups.get(key);
+    if (!bucket) {
+      bucket = [];
+      groups.set(key, bucket);
+      order.push(key);
+    }
+    bucket.push(row);
+  }
+
+  const out: VariantRow[] = [];
+  for (const key of order) {
+    const group = groups.get(key)!;
+
+    // 1. Prefer explicit ClinVar database gene annotations (GENEINFO / CLNGENE)
+    const dbGenes = new Set<string>();
+    for (const r of group) {
+      for (const g of extractClinVarDatabaseGenes(r)) {
+        dbGenes.add(g);
+      }
+    }
+    let selected: VariantRow[] | null = null;
+    if (dbGenes.size > 0) {
+      const dbMatches = group.filter((r) => {
+        const g1 = (r.gene_symbol ?? '').trim().toUpperCase();
+        const g2 = (r.raw_gene_symbol ?? '').trim().toUpperCase();
+        return (g1 && dbGenes.has(g1)) || (g2 && dbGenes.has(g2));
+      });
+      if (dbMatches.length > 0) {
+        selected = dbMatches;
+      }
+    }
+
+    // 2. Fallback: direct coding/genic transcript links -> intragenic -> functional impact
+    if (!selected) {
+      const direct = group.filter(isDirectCodingOrGenicLink);
+      const basePool = direct.length > 0 ? direct : group;
+      const intragenic = basePool.filter(hasDirectIntragenicConsequence);
+      const genePool = intragenic.length > 0 ? intragenic : basePool;
+
+      if (genePool.length > 1) {
+        const functional = genePool.filter((r) => {
+          const imp = (r.impact ?? '').toUpperCase();
+          return imp === 'HIGH' || imp === 'MODERATE' || imp === 'LOW';
+        });
+        selected = functional.length > 0 ? functional : genePool;
+      } else {
+        selected = genePool;
+      }
+    }
+
+    // Deduplicate identical (variant, gene) rows if any
+    const seenGenes = new Set<string>();
+    for (const r of selected) {
+      const gKey = (r.gene_symbol ?? r.raw_gene_symbol ?? '').trim().toUpperCase();
+      if (seenGenes.has(gKey)) continue;
+      seenGenes.add(gKey);
+      out.push(r);
+    }
+  }
+
+  return out;
+}
+
 const TRUNCATING_CONSEQUENCE_RE =
   /(stop_gained|frameshift|splice_donor|splice_acceptor|start_lost|transcript_ablation|exon_loss|stop_lost)/i;
 
@@ -459,9 +627,10 @@ export function evaluateAcmgSecondaryFindings(
   actionable: AcmgSecondaryFinding[];
   nonReportableCarriers: AcmgSecondaryFinding[];
 } {
+  const relevantRows = filterRelevantClinvarRows(clinvarRows);
   const byFamilyGene = new Map<string, { familyId: string; gene: string; rows: VariantRow[] }>();
 
-  for (const r of clinvarRows) {
+  for (const r of relevantRows) {
     if (activeFamilyId !== 'ALL' && r.family_id !== activeFamilyId) continue;
     if (!isClinVarPathogenicOrLikelyPathogenic(r.clinvar_sig)) continue;
     const gene = (r.gene_symbol ?? r.raw_gene_symbol ?? '').trim().toUpperCase();

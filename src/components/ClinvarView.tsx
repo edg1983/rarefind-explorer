@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { PedSample, VariantRow } from '../types/variant';
 import {
   evaluateAcmgSecondaryFindings,
+  filterRelevantClinvarRows,
   getDefaultAcmgTable,
   parseAcmgTableTsv,
   ParsedAcmgTable,
@@ -32,9 +33,20 @@ export const ClinvarView: React.FC<ClinvarViewProps> = ({
   const [acmgError, setAcmgError] = useState<string | null>(null);
   const [isCustomAcmg, setIsCustomAcmg] = useState(false);
 
+  const relevantClinvarRows = useMemo(
+    () => filterRelevantClinvarRows(clinvarRows),
+    [clinvarRows]
+  );
+
   const acmgEvaluation = useMemo(
-    () => evaluateAcmgSecondaryFindings(clinvarRows, acmgTable, pedigreeByFamily, activeFamilyId),
-    [clinvarRows, acmgTable, pedigreeByFamily, activeFamilyId]
+    () =>
+      evaluateAcmgSecondaryFindings(
+        relevantClinvarRows,
+        acmgTable,
+        pedigreeByFamily,
+        activeFamilyId
+      ),
+    [relevantClinvarRows, acmgTable, pedigreeByFamily, activeFamilyId]
   );
 
   const handleUploadCustomAcmg = async (file: File | undefined) => {
@@ -91,7 +103,7 @@ export const ClinvarView: React.FC<ClinvarViewProps> = ({
   };
 
   const scoped = useMemo(() => {
-    return clinvarRows.filter((r) => {
+    return relevantClinvarRows.filter((r) => {
       if (activeFamilyId !== 'ALL' && r.family_id !== activeFamilyId) return false;
       if (filterMode === 'rescued' && r.passed_configured_filters) return false;
       if (filterMode === 'passed' && !r.passed_configured_filters) return false;
@@ -102,16 +114,16 @@ export const ClinvarView: React.FC<ClinvarViewProps> = ({
       }
       return true;
     });
-  }, [clinvarRows, activeFamilyId, filterMode, search]);
+  }, [relevantClinvarRows, activeFamilyId, filterMode, search]);
 
   const rescuedCount = useMemo(
     () =>
-      clinvarRows.filter(
+      relevantClinvarRows.filter(
         (r) =>
           (activeFamilyId === 'ALL' || r.family_id === activeFamilyId) &&
           !r.passed_configured_filters
       ).length,
-    [clinvarRows, activeFamilyId]
+    [relevantClinvarRows, activeFamilyId]
   );
 
   useEffect(() => {

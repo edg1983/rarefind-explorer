@@ -366,6 +366,10 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
       setPanelAppResults(panels);
       if (panels.length === 0) {
         setPanelAppStatus(`No PanelApp panels found matching "${q}".`);
+      } else {
+        setPanelAppStatus(
+          `Found ${panels.length} PanelApp panel(s) matching "${q}"${panels.length > 15 ? ' (showing top 15)' : ''}.`
+        );
       }
     } catch (err) {
       setPanelAppError(`PanelApp search failed: ${(err as Error).message}`);

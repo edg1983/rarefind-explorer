@@ -24,6 +24,7 @@ import {
   saveCustomPresetsToStorage,
   serializeSessionConfigJson,
 } from './lib/appConfig';
+import { filterRelevantClinvarRows } from './lib/acmg';
 import { triggerTextDownload } from './lib/export';
 import {
   buildRohIntervalMap,
@@ -249,7 +250,7 @@ export const App: React.FC = () => {
   );
 
   const allClinvarRows = useMemo(
-    () => clinvarFiles.flatMap((f) => f.rows),
+    () => filterRelevantClinvarRows(clinvarFiles.flatMap((f) => f.rows)),
     [clinvarFiles]
   );
 

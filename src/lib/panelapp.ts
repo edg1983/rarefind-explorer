@@ -4,6 +4,7 @@ export interface PanelAppPanelSummary {
   version: string;
   diseaseGroup: string;
   diseaseSubGroup: string;
+  relevantDisorders: string[];
   status: string;
   numberOfGenes: number;
 }
@@ -20,6 +21,12 @@ export interface PanelAppImportResult {
 
 const PANELAPP_DIRECT_BASE = 'https://panelapp.genomicsengland.co.uk/api/v1/panels/';
 const PANELAPP_PROXY_BASE = '/api/panelapp/';
+
+let cachedPanelsCatalog: PanelAppPanelSummary[] | null = null;
+
+export function clearPanelAppCache(): void {
+  cachedPanelsCatalog = null;
+}
 
 async function fetchPanelAppJson<T>(
   relativePathWithQuery: string,
@@ -53,16 +60,21 @@ async function fetchPanelAppJson<T>(
   }
 }
 
+interface RawPanelEntry {
+  id?: number;
+  name?: string;
+  version?: string;
+  disease_group?: string;
+  disease_sub_group?: string;
+  relevant_disorders?: string[];
+  status?: string;
+  stats?: { number_of_genes?: number };
+}
+
 interface RawPanelListResponse {
-  results?: Array<{
-    id?: number;
-    name?: string;
-    version?: string;
-    disease_group?: string;
-    disease_sub_group?: string;
-    status?: string;
-    stats?: { number_of_genes?: number };
-  }>;
+  count?: number;
+  next?: string | null;
+  results?: RawPanelEntry[];
 }
 
 interface RawPanelDetailResponse {
@@ -79,25 +91,129 @@ interface RawPanelDetailResponse {
   }>;
 }
 
+function mapRawPanelEntry(p: RawPanelEntry): PanelAppPanelSummary {
+  return {
+    id: p.id!,
+    name: p.name!,
+    version: String(p.version ?? ''),
+    diseaseGroup: String(p.disease_group ?? ''),
+    diseaseSubGroup: String(p.disease_sub_group ?? ''),
+    relevantDisorders: Array.isArray(p.relevant_disorders)
+      ? p.relevant_disorders.map((d) => String(d ?? '').trim()).filter(Boolean)
+      : [],
+    status: String(p.status ?? ''),
+    numberOfGenes: Number(p.stats?.number_of_genes ?? 0),
+  };
+}
+
+/**
+ * Fetch the full Genomics England PanelApp panel catalog across all pages.
+ * Note: PanelApp v1 `/api/v1/panels/` ignores `?search=...` and only filters exact
+ * panel names on `?name=...`, missing disease groups/subgroups/disorders. Fetching
+ * the full catalog (~433 panels across 5 pages) once and caching it in-memory enables
+ * fast, accurate multi-token search across panel names, IDs, disease groups, and disorders.
+ */
+async function fetchAllPanelAppPanels(
+  fetchImpl: typeof fetch = fetch
+): Promise<PanelAppPanelSummary[]> {
+  const useCache = fetchImpl === fetch;
+  if (useCache && cachedPanelsCatalog) {
+    return cachedPanelsCatalog;
+  }
+
+  const firstPage = await fetchPanelAppJson<RawPanelListResponse>('?format=json', fetchImpl);
+  const allRaw: RawPanelEntry[] = Array.isArray(firstPage?.results) ? [...firstPage.results] : [];
+
+  if (firstPage?.next && allRaw.length > 0) {
+    const pageLen = allRaw.length;
+    const totalCount =
+      typeof firstPage.count === 'number' && firstPage.count > pageLen
+        ? firstPage.count
+        : pageLen * 2;
+    const totalPages = Math.min(20, Math.ceil(totalCount / pageLen));
+    const pageNumbers: number[] = [];
+    for (let page = 2; page <= totalPages; page++) {
+      pageNumbers.push(page);
+    }
+    const extraPages = await Promise.all(
+      pageNumbers.map((page) =>
+        fetchPanelAppJson<RawPanelListResponse>(`?format=json&page=${page}`, fetchImpl)
+      )
+    );
+    for (const pageData of extraPages) {
+      if (Array.isArray(pageData?.results)) {
+        allRaw.push(...pageData.results);
+      }
+    }
+  }
+
+  const byId = new Map<number, PanelAppPanelSummary>();
+  for (const raw of allRaw) {
+    if (typeof raw.id === 'number' && typeof raw.name === 'string') {
+      if (!byId.has(raw.id)) {
+        byId.set(raw.id, mapRawPanelEntry(raw));
+      }
+    }
+  }
+  const catalog = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+  if (useCache) {
+    cachedPanelsCatalog = catalog;
+  }
+  return catalog;
+}
+
+export function filterAndRankPanelAppPanels(
+  panels: PanelAppPanelSummary[],
+  query: string
+): PanelAppPanelSummary[] {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return panels;
+  }
+  const qLower = trimmed.toLowerCase();
+  const tokens = qLower.split(/\s+/).filter(Boolean);
+
+  const scored: Array<{ panel: PanelAppPanelSummary; rank: number }> = [];
+  for (const panel of panels) {
+    const idStr = String(panel.id);
+    const nameLower = panel.name.toLowerCase();
+    const haystack = [
+      idStr,
+      nameLower,
+      panel.diseaseGroup.toLowerCase(),
+      panel.diseaseSubGroup.toLowerCase(),
+      panel.relevantDisorders.join(' ').toLowerCase(),
+    ].join(' ');
+
+    if (!tokens.every((tok) => haystack.includes(tok))) {
+      continue;
+    }
+
+    let rank = 4;
+    if (idStr === qLower || nameLower === qLower) {
+      rank = 0;
+    } else if (nameLower.startsWith(qLower)) {
+      rank = 1;
+    } else if (nameLower.includes(qLower)) {
+      rank = 2;
+    } else if (tokens.every((tok) => nameLower.includes(tok))) {
+      rank = 3;
+    }
+    scored.push({ panel, rank });
+  }
+
+  scored.sort(
+    (a, b) => a.rank - b.rank || a.panel.name.localeCompare(b.panel.name) || a.panel.id - b.panel.id
+  );
+  return scored.map((s) => s.panel);
+}
+
 export async function searchPanelAppPanels(
   query: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<PanelAppPanelSummary[]> {
-  const trimmed = query.trim();
-  const qs = trimmed ? `?search=${encodeURIComponent(trimmed)}&format=json` : '?format=json';
-  const data = await fetchPanelAppJson<RawPanelListResponse>(qs, fetchImpl);
-  const results = Array.isArray(data?.results) ? data.results : [];
-  return results
-    .filter((p) => typeof p.id === 'number' && typeof p.name === 'string')
-    .map((p) => ({
-      id: p.id!,
-      name: p.name!,
-      version: String(p.version ?? ''),
-      diseaseGroup: String(p.disease_group ?? ''),
-      diseaseSubGroup: String(p.disease_sub_group ?? ''),
-      status: String(p.status ?? ''),
-      numberOfGenes: Number(p.stats?.number_of_genes ?? 0),
-    }));
+  const catalog = await fetchAllPanelAppPanels(fetchImpl);
+  return filterAndRankPanelAppPanels(catalog, query);
 }
 
 export function extractGenesByConfidence(

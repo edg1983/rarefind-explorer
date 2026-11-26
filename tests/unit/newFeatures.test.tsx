@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import {
   evaluateAcmgSecondaryFindings,
+  filterRelevantClinvarRows,
   getDefaultAcmgTable,
   parseAcmgTableTsv,
 } from '../../src/lib/acmg';
@@ -189,18 +190,36 @@ describe('Session Config JSON & Custom Filter Presets (Items 3 & 4)', () => {
 });
 
 describe('PanelApp search & gene import (Item 5)', () => {
-  it('filters imported genes by Green-only (level >= 3) vs Green+Orange (level >= 2)', async () => {
+  it('fetches paginated catalog, filters accurately across pages, and ranks name matches first', async () => {
     const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('search=epilepsy')) {
+      if (url.includes('/402/?format=json')) {
         return new Response(
           JSON.stringify({
+            id: 402,
+            name: 'Genetic epilepsy syndromes',
+            version: '4.1',
+            genes: [
+              { confidence_level: '3', gene_data: { gene_symbol: 'SCN1A' } },
+              { confidence_level: '2', gene_data: { gene_symbol: 'KCNQ2' } },
+              { confidence_level: '1', gene_data: { gene_symbol: 'REDGENE' } },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('page=2')) {
+        return new Response(
+          JSON.stringify({
+            count: 3,
+            next: null,
             results: [
               {
                 id: 402,
                 name: 'Genetic epilepsy syndromes',
                 version: '4.1',
                 disease_group: 'Neurology',
+                relevant_disorders: ['Early infantile epileptic encephalopathy'],
                 stats: { number_of_genes: 3 },
               },
             ],
@@ -210,22 +229,38 @@ describe('PanelApp search & gene import (Item 5)', () => {
       }
       return new Response(
         JSON.stringify({
-          id: 402,
-          name: 'Genetic epilepsy syndromes',
-          version: '4.1',
-          genes: [
-            { confidence_level: '3', gene_data: { gene_symbol: 'SCN1A' } },
-            { confidence_level: '2', gene_data: { gene_symbol: 'KCNQ2' } },
-            { confidence_level: '1', gene_data: { gene_symbol: 'REDGENE' } },
+          count: 3,
+          next: 'https://panelapp.genomicsengland.co.uk/api/v1/panels/?format=json&page=2',
+          results: [
+            {
+              id: 10,
+              name: 'Acute intermittent porphyria',
+              version: '1.0',
+              disease_group: 'Metabolic',
+              stats: { number_of_genes: 1 },
+            },
+            {
+              id: 20,
+              name: 'Hypertrophic cardiomyopathy',
+              version: '2.0',
+              disease_group: 'Cardiovascular',
+              relevant_disorders: ['Cardiomyopathy'],
+              stats: { number_of_genes: 42 },
+            },
           ],
         }),
         { status: 200 }
       );
     }) as unknown as typeof fetch;
 
-    const panels = await searchPanelAppPanels('epilepsy', mockFetch);
-    expect(panels).toHaveLength(1);
-    expect(panels[0].id).toBe(402);
+    const epilepsyPanels = await searchPanelAppPanels('epilepsy', mockFetch);
+    expect(epilepsyPanels.map((p) => p.id)).toEqual([402]);
+
+    const cardioPanels = await searchPanelAppPanels('cardiomyopathy', mockFetch);
+    expect(cardioPanels.map((p) => p.id)).toEqual([20]);
+
+    const nonePanels = await searchPanelAppPanels('nonexistent_xyz', mockFetch);
+    expect(nonePanels).toHaveLength(0);
 
     const greenOnly = await fetchPanelAppGenes(402, 'green', mockFetch);
     expect(greenOnly.genes).toEqual(['SCN1A']);
@@ -517,5 +552,96 @@ describe('ACMG SF v3.3 parser & actionable secondary findings evaluator (Item 9)
     render(<ClinvarView clinvarRows={[brcaRow]} activeFamilyId="FAM1" pedigreeByFamily={pedMap} />);
     expect(screen.getByTestId('acmg-findings-table')).toHaveTextContent('BRCA1');
     expect(screen.getByTestId('acmg-actionable-badge')).toBeInTheDocument();
+  });
+
+  it('filters ClinVar & ACMG rows to relevant database/intragenic genes, excluding regulatory & flanking links', () => {
+    const table = getDefaultAcmgTable();
+    // Scenario 1: ClinVar variant in VWA1 (5_prime_UTR_variant) also linked to GREEN-DB controlled genes
+    // (including a spurious ACMG gene like BRCA1!) and flanking upstream/downstream genes.
+    const multiLinkRows = [
+      makeTestRow({
+        rowKey: 'clin::13281::v1::VWA1',
+        family_id: '13281',
+        variant_id: 'chr1:1435694:CCGAG:C',
+        gene_symbol: 'VWA1',
+        link_source: 'coding+regulatory_both',
+        impact: 'MODIFIER',
+        consequence: '5_prime_UTR_variant&GREENDB-enhancer',
+        clinvar_sig: 'Pathogenic',
+      }),
+      makeTestRow({
+        rowKey: 'clin::13281::v1::BRCA1',
+        family_id: '13281',
+        variant_id: 'chr1:1435694:CCGAG:C',
+        gene_symbol: 'BRCA1',
+        link_source: 'regulatory_controlled',
+        is_controlled_gene: true,
+        impact: null,
+        consequence: 'GREENDB-enhancer',
+        clinvar_sig: 'Pathogenic',
+      }),
+      makeTestRow({
+        rowKey: 'clin::13281::v1::LINC01770',
+        family_id: '13281',
+        variant_id: 'chr1:1435694:CCGAG:C',
+        gene_symbol: 'LINC01770',
+        link_source: 'coding+regulatory_both',
+        impact: 'MODIFIER',
+        consequence: 'GREENDB-enhancer&upstream_gene_variant',
+        clinvar_sig: 'Pathogenic',
+      }),
+      makeTestRow({
+        rowKey: 'clin::13281::v1::LOC107985729',
+        family_id: '13281',
+        variant_id: 'chr1:1435694:CCGAG:C',
+        gene_symbol: 'LOC107985729',
+        link_source: 'coding',
+        impact: 'MODIFIER',
+        consequence: 'downstream_gene_variant',
+        clinvar_sig: 'Pathogenic',
+      }),
+      // Scenario 2: Explicit ClinVar GENEINFO overrides overlapping transcript genes
+      makeTestRow({
+        rowKey: 'clin::13281::v2::PEX12',
+        family_id: '13281',
+        variant_id: 'chr17:35577182:AGTT:A',
+        gene_symbol: 'PEX12',
+        link_source: 'coding',
+        impact: 'MODERATE',
+        consequence: 'disruptive_inframe_deletion',
+        clinvar_sig: 'Pathogenic/Likely_pathogenic',
+        infoColumns: { info_GENEINFO: 'PEX12:5193' },
+      }),
+      makeTestRow({
+        rowKey: 'clin::13281::v2::OVERLAP_GENE',
+        family_id: '13281',
+        variant_id: 'chr17:35577182:AGTT:A',
+        gene_symbol: 'OVERLAP_GENE',
+        link_source: 'coding',
+        impact: 'MODERATE',
+        consequence: 'missense_variant',
+        clinvar_sig: 'Pathogenic/Likely_pathogenic',
+        infoColumns: { info_GENEINFO: 'PEX12:5193' },
+      }),
+    ];
+
+    const filtered = filterRelevantClinvarRows(multiLinkRows);
+    expect(filtered.map((r) => `${r.variant_id}::${r.gene_symbol}`)).toEqual([
+      'chr1:1435694:CCGAG:C::VWA1',
+      'chr17:35577182:AGTT:A::PEX12',
+    ]);
+
+    // Ensure spurious GREEN-DB link to BRCA1 does NOT trigger an ACMG secondary finding
+    const acmgRes = evaluateAcmgSecondaryFindings(multiLinkRows, table, new Map(), '13281');
+    expect(acmgRes.actionable).toHaveLength(0);
+    expect(acmgRes.nonReportableCarriers).toHaveLength(0);
+
+    // Ensure ClinvarView renders only the 2 relevant rows, not all 6
+    render(<ClinvarView clinvarRows={multiLinkRows} activeFamilyId="13281" pedigreeByFamily={new Map()} />);
+    expect(screen.getByTestId('clinvar-table').querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(screen.getByTestId('clinvar-table')).toHaveTextContent('VWA1');
+    expect(screen.getByTestId('clinvar-table')).toHaveTextContent('PEX12');
+    expect(screen.getByTestId('clinvar-table')).not.toHaveTextContent('LINC01770');
+    expect(screen.getByTestId('clinvar-table')).not.toHaveTextContent('OVERLAP_GENE');
   });
 });

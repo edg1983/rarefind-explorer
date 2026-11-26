@@ -1,14 +1,18 @@
 import React, { useMemo } from 'react';
 import {
+  AfFieldConfig,
   GadoTableData,
+  InfoColumnMeta,
   LoadedParquetFile,
   PedSample,
   RohRegion,
   VariantRow,
 } from '../types/variant';
+import { DEFAULT_AF_CONFIG, resolveInfoColumnKey } from '../lib/appConfig';
 import { matchGadoForRow } from '../lib/gado';
 import { compareChrom } from '../lib/genotypes';
 import { summarizeRohRegions } from '../lib/roh';
+import { PedigreeDiagram } from './PedigreeDiagram';
 import { BarDatum, ScatterPoint, SimpleBarChart, SimpleScatterChart } from './SvgChart';
 
 interface SummaryDashboardProps {
@@ -20,7 +24,17 @@ interface SummaryDashboardProps {
   pedigree: PedSample[];
   rohRegions: RohRegion[];
   gadoData: GadoTableData | null;
+  infoColumns?: InfoColumnMeta[];
+  afConfig?: AfFieldConfig;
+  onChangeAfConfig?: (next: AfFieldConfig) => void;
 }
+
+const AF_BINS = [
+  { label: '<=0.005', test: (v: number) => v <= 0.005 },
+  { label: '0.005-0.01', test: (v: number) => v > 0.005 && v <= 0.01 },
+  { label: '0.01-0.05', test: (v: number) => v > 0.01 && v <= 0.05 },
+  { label: '>0.05', test: (v: number) => v > 0.05 },
+];
 
 export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
   loadedFiles,
@@ -31,6 +45,9 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
   pedigree,
   rohRegions,
   gadoData,
+  infoColumns,
+  afConfig = DEFAULT_AF_CONFIG,
+  onChangeAfConfig,
 }) => {
   const stats = useMemo(() => {
     const distinctVars = new Set<string>();
@@ -113,13 +130,23 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
   const consequenceChart: BarDatum[] = useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of filteredCandidateRows) {
-      const csq = (r.consequence ?? 'unannotated').split('&')[0];
-      counts.set(csq, (counts.get(csq) ?? 0) + 1);
+      const terms = (r.consequence ?? 'unannotated')
+        .split('&')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const uniqueTerms = terms.length > 0 ? new Set(terms) : new Set(['unannotated']);
+      for (const csq of uniqueTerms) {
+        counts.set(csq, (counts.get(csq) ?? 0) + 1);
+      }
     }
     return [...counts.entries()]
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 10)
-      .map(([label, value]) => ({ label, value, color: '#0f766e' }));
+      .slice(0, 12)
+      .map(([label, value]) => ({
+        label,
+        value,
+        color: label.startsWith('GREENDB-') ? '#7c3aed' : '#0f766e',
+      }));
   }, [filteredCandidateRows]);
 
   const chromChart: BarDatum[] = useMemo(() => {
@@ -136,57 +163,110 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
       .map(([label, value]) => ({ label, value, color: '#4f46e5' }));
   }, [filteredCandidateRows]);
 
-  // Auto-detect numeric AF column from infoColumns for AF distribution & scatter
-  const afInfoColumns = useMemo(() => {
-    const cols = new Set<string>();
+  // Resolve available INFO columns from props or loadedFiles
+  const effectiveInfoColumns = useMemo(() => {
+    if (infoColumns && infoColumns.length > 0) return infoColumns;
+    const map = new Map<string, InfoColumnMeta>();
     for (const lf of loadedFiles) {
       for (const c of lf.infoColumns) {
-        if (c.kind === 'number' && /(af|freq|popmax)/i.test(c.name)) {
-          cols.add(c.name);
-        }
+        if (!map.has(c.name)) map.set(c.name, c);
       }
     }
-    return [...cols];
-  }, [loadedFiles]);
+    return [...map.values()];
+  }, [infoColumns, loadedFiles]);
 
-  const afBinsChart: BarDatum[] = useMemo(() => {
-    const col = afInfoColumns[0];
-    if (!col) return [];
-    const bins = { 'VERY_RARE (<=0.005)': 0, 'RARE (<=0.01)': 0, 'LOW_FREQ (<=0.05)': 0, 'COMMON (>0.05)': 0 };
+  const numericInfoColumns = useMemo(
+    () => effectiveInfoColumns.filter((c) => c.kind === 'number'),
+    [effectiveInfoColumns]
+  );
+
+  const resolvedCohortAfCol = useMemo(
+    () => resolveInfoColumnKey(effectiveInfoColumns, afConfig.cohortAfField, true),
+    [effectiveInfoColumns, afConfig.cohortAfField]
+  );
+
+  const resolvedPopAfCol = useMemo(
+    () => resolveInfoColumnKey(effectiveInfoColumns, afConfig.populationAfField, true),
+    [effectiveInfoColumns, afConfig.populationAfField]
+  );
+
+  const missingAfMessages = useMemo(() => {
+    const missing: string[] = [];
+    if (!resolvedCohortAfCol) {
+      missing.push(`Cohort AF ("${afConfig.cohortAfField}")`);
+    }
+    if (!resolvedPopAfCol) {
+      missing.push(`Population AF ("${afConfig.populationAfField}")`);
+    }
+    return missing;
+  }, [resolvedCohortAfCol, resolvedPopAfCol, afConfig]);
+
+  // Contrasting Cohort AF vs Population AF Distribution
+  const afDistributionData: BarDatum[] = useMemo(() => {
+    if (!resolvedCohortAfCol || !resolvedPopAfCol) return [];
+    const cohortCounts = AF_BINS.map(() => 0);
+    const popCounts = AF_BINS.map(() => 0);
     const seen = new Set<string>();
     for (const r of filteredCandidateRows) {
       const k = `${r.family_id}::${r.variant_id}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      const val = r.infoColumns[col];
-      if (typeof val !== 'number') continue;
-      if (val <= 0.005) bins['VERY_RARE (<=0.005)']++;
-      else if (val <= 0.01) bins['RARE (<=0.01)']++;
-      else if (val <= 0.05) bins['LOW_FREQ (<=0.05)']++;
-      else bins['COMMON (>0.05)']++;
+      const cVal = r.infoColumns[resolvedCohortAfCol.name];
+      if (typeof cVal === 'number' && Number.isFinite(cVal) && cVal >= 0) {
+        for (let i = 0; i < AF_BINS.length; i++) {
+          if (AF_BINS[i].test(cVal)) {
+            cohortCounts[i]++;
+            break;
+          }
+        }
+      }
+      const pVal = r.infoColumns[resolvedPopAfCol.name];
+      if (typeof pVal === 'number' && Number.isFinite(pVal) && pVal >= 0) {
+        for (let i = 0; i < AF_BINS.length; i++) {
+          if (AF_BINS[i].test(pVal)) {
+            popCounts[i]++;
+            break;
+          }
+        }
+      }
     }
-    return Object.entries(bins).map(([label, value]) => ({ label, value, color: '#0369a1' }));
-  }, [filteredCandidateRows, afInfoColumns]);
+    return AF_BINS.map((b, i) => ({
+      label: b.label,
+      value: cohortCounts[i],
+      secondaryValue: popCounts[i],
+      color: '#0369a1',
+    }));
+  }, [filteredCandidateRows, resolvedCohortAfCol, resolvedPopAfCol]);
 
+  // Contrasting Population AF (X) vs Cohort AF (Y) Scatter
   const afScatterPoints: ScatterPoint[] = useMemo(() => {
-    const colX = afInfoColumns[0];
-    if (!colX) return [];
-    const colY = afInfoColumns[1];
+    if (!resolvedCohortAfCol || !resolvedPopAfCol) return [];
     const pts: ScatterPoint[] = [];
+    const seen = new Set<string>();
     for (const r of filteredCandidateRows) {
-      const x = r.infoColumns[colX];
-      const y = colY ? r.infoColumns[colY] : r.proband_ab;
-      if (typeof x === 'number' && typeof y === 'number') {
+      const k = `${r.family_id}::${r.variant_id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const popVal = r.infoColumns[resolvedPopAfCol.name];
+      const cohVal = r.infoColumns[resolvedCohortAfCol.name];
+      if (
+        typeof popVal === 'number' &&
+        Number.isFinite(popVal) &&
+        popVal >= 0 &&
+        typeof cohVal === 'number' &&
+        Number.isFinite(cohVal) &&
+        cohVal >= 0
+      ) {
         pts.push({
-          x,
-          y,
+          x: popVal,
+          y: cohVal,
           label: `${r.variant_id} (${r.gene_symbol ?? 'non-genic'})`,
           passed: true,
         });
       }
     }
     return pts;
-  }, [filteredCandidateRows, afInfoColumns]);
+  }, [filteredCandidateRows, resolvedCohortAfCol, resolvedPopAfCol]);
 
   const rohSummary = useMemo(() => summarizeRohRegions(rohRegions), [rohRegions]);
   const rohSizeBars: BarDatum[] = [
@@ -198,6 +278,8 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
   const activeMetadata = loadedFiles.find(
     (f) => activeFamilyId === 'ALL' || f.metadata.family_id === activeFamilyId
   )?.metadata;
+
+  const showSingleFamilyPedigree = activeFamilyId !== 'ALL';
 
   return (
     <div className="dashboard-view" role="region" aria-label="Cohort Overview and Charts">
@@ -213,6 +295,41 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
             </p>
           )}
         </div>
+        {onChangeAfConfig && (
+          <div className="inline-controls af-config-bar" aria-label="AF Comparison Fields">
+            <label className="inline-field-compact">
+              <span>Cohort AF:</span>
+              <input
+                type="text"
+                list="numeric-info-fields-list"
+                data-testid="cohort-af-field-input"
+                value={afConfig.cohortAfField}
+                onChange={(e) =>
+                  onChangeAfConfig({ ...afConfig, cohortAfField: e.target.value })
+                }
+                placeholder="AF"
+              />
+            </label>
+            <label className="inline-field-compact">
+              <span>Population AF:</span>
+              <input
+                type="text"
+                list="numeric-info-fields-list"
+                data-testid="population-af-field-input"
+                value={afConfig.populationAfField}
+                onChange={(e) =>
+                  onChangeAfConfig({ ...afConfig, populationAfField: e.target.value })
+                }
+                placeholder="gnomad_af"
+              />
+            </label>
+            <datalist id="numeric-info-fields-list">
+              {numericInfoColumns.map((c) => (
+                <option key={c.name} value={c.label} />
+              ))}
+            </datalist>
+          </div>
+        )}
       </div>
 
       <div className="kpi-grid" aria-label="Summary KPIs">
@@ -248,48 +365,53 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
         </div>
       </div>
 
-      <div className="panel-card">
-        <h3>Pedigree Summary</h3>
-        {pedigree.length <= 1 ? (
-          <p className="muted-text" data-testid="pedigree-singleton-badge">
-            <span className="badge badge-info">SINGLETON</span>{' '}
-            {pedigree.length === 1
-              ? `Sample ${pedigree[0].iid} (Phenotype: ${pedigree[0].phenotype === 2 ? 'Affected' : 'Unaffected/Unknown'})`
-              : 'No pedigree metadata rows loaded.'}
-          </p>
-        ) : (
-          <div className="table-scroll">
-            <table className="data-table compact">
-              <thead>
-                <tr>
-                  <th>Family ID</th>
-                  <th>Sample ID (IID)</th>
-                  <th>Father (PID)</th>
-                  <th>Mother (MID)</th>
-                  <th>Sex</th>
-                  <th>Phenotype</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pedigree.map((p) => (
-                  <tr key={`${p.fid}::${p.iid}`}>
-                    <td>{p.fid}</td>
-                    <td><strong>{p.iid}</strong></td>
-                    <td>{p.pid}</td>
-                    <td>{p.mid}</td>
-                    <td>{p.sex === 1 ? 'Male (1)' : p.sex === 2 ? 'Female (2)' : 'Unknown (0)'}</td>
-                    <td>
-                      <span className={`badge ${p.phenotype === 2 ? 'badge-affected' : 'badge-unaffected'}`}>
-                        {p.phenotype === 2 ? 'Affected (2)' : p.phenotype === 1 ? 'Unaffected (1)' : 'Missing (0)'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      {showSingleFamilyPedigree && (
+        <div className="panel-card" data-testid="overview-pedigree-panel">
+          <h3>Pedigree Structure &amp; Summary — Family {activeFamilyId}</h3>
+          {pedigree.length <= 1 ? (
+            <p className="muted-text" data-testid="pedigree-singleton-badge">
+              <span className="badge badge-info">SINGLETON</span>{' '}
+              {pedigree.length === 1
+                ? `Sample ${pedigree[0].iid} (Phenotype: ${pedigree[0].phenotype === 2 ? 'Affected' : 'Unaffected/Unknown'})`
+                : 'No pedigree metadata rows loaded.'}
+            </p>
+          ) : (
+            <>
+              <PedigreeDiagram pedigree={pedigree} familyId={activeFamilyId} />
+              <div className="table-scroll mt-sm">
+                <table className="data-table compact" data-testid="pedigree-table">
+                  <thead>
+                    <tr>
+                      <th>Family ID</th>
+                      <th>Sample ID (IID)</th>
+                      <th>Father (PID)</th>
+                      <th>Mother (MID)</th>
+                      <th>Sex</th>
+                      <th>Phenotype</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pedigree.map((p) => (
+                      <tr key={`${p.fid}::${p.iid}`}>
+                        <td>{p.fid}</td>
+                        <td><strong>{p.iid}</strong></td>
+                        <td>{p.pid}</td>
+                        <td>{p.mid}</td>
+                        <td>{p.sex === 1 ? 'Male (1)' : p.sex === 2 ? 'Female (2)' : 'Unknown (0)'}</td>
+                        <td>
+                          <span className={`badge ${p.phenotype === 2 ? 'badge-affected' : 'badge-unaffected'}`}>
+                            {p.phenotype === 2 ? 'Affected (2)' : p.phenotype === 1 ? 'Unaffected (1)' : 'Missing (0)'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="charts-grid">
         <SimpleBarChart
@@ -312,24 +434,66 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
           data={chromChart}
           exportFileName="chromosomes.svg"
         />
-        {afBinsChart.length > 0 && (
+
+        {missingAfMessages.length > 0 ? (
+          <div className="chart-card" data-testid="af-distribution-warning" role="alert">
+            <div className="chart-header">
+              <h4>AF Distribution (Cohort vs Population)</h4>
+            </div>
+            <div className="status-banner warn">
+              <strong>Missing AF column(s):</strong> {missingAfMessages.join(' and ')} not found as
+              numeric INFO fields in the loaded Parquet data.
+              {numericInfoColumns.length > 0 && (
+                <span>
+                  {' '}
+                  Available numeric INFO fields:{' '}
+                  <code>{numericInfoColumns.map((c) => c.label).join(', ')}</code>.
+                </span>
+              )}{' '}
+              Update the Cohort AF / Population AF fields above or via a Session Config JSON.
+            </div>
+          </div>
+        ) : (
           <SimpleBarChart
-            title={`AF Distribution (${afInfoColumns[0].replace(/^info_/, '')})`}
-            data={afBinsChart}
+            title={`AF Distribution (${resolvedCohortAfCol!.label} vs ${resolvedPopAfCol!.label})`}
+            data={afDistributionData}
+            grouped
+            barColor="#0369a1"
+            secondaryColor="#d97706"
+            primaryLegend={`Cohort (${resolvedCohortAfCol!.label})`}
+            secondaryLegend={`Population (${resolvedPopAfCol!.label})`}
             exportFileName="af_distribution.svg"
           />
         )}
-        {afScatterPoints.length > 0 && (
+
+        {missingAfMessages.length > 0 ? (
+          <div className="chart-card" data-testid="af-scatter-warning" role="alert">
+            <div className="chart-header">
+              <h4>AF Scatter (Population vs Cohort)</h4>
+            </div>
+            <div className="status-banner warn">
+              <strong>Missing AF column(s):</strong> {missingAfMessages.join(' and ')} required to
+              contrast Cohort AF against Population AF.
+              {numericInfoColumns.length > 0 && (
+                <span>
+                  {' '}
+                  Available numeric INFO fields:{' '}
+                  <code>{numericInfoColumns.map((c) => c.label).join(', ')}</code>.
+                </span>
+              )}{' '}
+              Configure the AF fields above or in your Session Config JSON.
+            </div>
+          </div>
+        ) : (
           <SimpleScatterChart
-            title={`AF Scatter (${afInfoColumns[0].replace(/^info_/, '')} vs ${
-              afInfoColumns[1]?.replace(/^info_/, '') ?? 'Proband AB'
-            })`}
+            title={`AF Scatter (${resolvedPopAfCol!.label} vs ${resolvedCohortAfCol!.label})`}
             points={afScatterPoints}
-            xLabel={afInfoColumns[0].replace(/^info_/, '')}
-            yLabel={afInfoColumns[1]?.replace(/^info_/, '') ?? 'proband_ab'}
+            xLabel={`Population AF (${resolvedPopAfCol!.label})`}
+            yLabel={`Cohort AF (${resolvedCohortAfCol!.label})`}
             exportFileName="af_scatter.svg"
           />
         )}
+
         <SimpleBarChart
           title={`Detected ROH Intervals (${rohRegions.length} regions)`}
           data={rohSizeBars}

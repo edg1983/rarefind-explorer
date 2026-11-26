@@ -13,6 +13,10 @@ interface FileLoaderProps {
   onFilesLoaded: (files: LoadedParquetFile[]) => void;
   onRemoveFile: (fileId: string) => void;
   onClearAll: () => void;
+  sessionConfigLabel?: string | null;
+  sessionConfigError?: string | null;
+  onLoadSessionConfigFile?: (file: File) => void | Promise<void>;
+  onExportSessionConfig?: () => void;
 }
 
 export const FileLoader: React.FC<FileLoaderProps> = ({
@@ -20,6 +24,10 @@ export const FileLoader: React.FC<FileLoaderProps> = ({
   onFilesLoaded,
   onRemoveFile,
   onClearAll,
+  sessionConfigLabel,
+  sessionConfigError,
+  onLoadSessionConfigFile,
+  onExportSessionConfig,
 }) => {
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -213,6 +221,31 @@ export const FileLoader: React.FC<FileLoaderProps> = ({
                 Load --data-dir ({dataDirFiles.filter((f) => /\.parquet(\.enc)?$/i.test(f)).length})
               </button>
             )}
+            {onLoadSessionConfigFile && (
+              <label className="btn-secondary file-btn" title="Load Session Config JSON (AF fields, custom presets, custom genes)">
+                Load Config
+                <input
+                  type="file"
+                  data-testid="session-config-file-input"
+                  accept=".json"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void onLoadSessionConfigFile(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            )}
+            {onExportSessionConfig && (
+              <button
+                type="button"
+                className="btn-secondary"
+                data-testid="export-session-config-btn"
+                onClick={onExportSessionConfig}
+              >
+                Export Config
+              </button>
+            )}
             {loadedFiles.length > 0 && (
               <button type="button" className="btn-ghost" onClick={onClearAll}>
                 Clear Session
@@ -222,6 +255,16 @@ export const FileLoader: React.FC<FileLoaderProps> = ({
         </div>
       </div>
 
+      {sessionConfigLabel && (
+        <p className="status-banner info" data-testid="session-config-status" role="status">
+          Session Config active: <strong>{sessionConfigLabel}</strong>
+        </p>
+      )}
+      {sessionConfigError && (
+        <p className="status-banner error" data-testid="session-config-error" role="alert">
+          {sessionConfigError}
+        </p>
+      )}
       {busy && <p className="status-banner info" role="status">Processing cohort files...</p>}
       {statusMessage && <p className="status-banner success" role="status">{statusMessage}</p>}
       {errorMessage && <p className="status-banner error" role="alert">{errorMessage}</p>}

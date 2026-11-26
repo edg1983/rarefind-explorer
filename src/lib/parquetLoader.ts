@@ -218,6 +218,40 @@ export async function parseParquetBuffer(
     for (const colName of allInfoColNames) {
       infoColumns[colName] = normalizeScalar(raw[colName]);
     }
+    const infoMap = parseJsonObjectSafe(infoJson);
+    const linkSource = toStringRequired(raw.link_source, 'none');
+    const isClosest = toBoolean(raw.is_closest_gene);
+    const isControlled = toBoolean(raw.is_controlled_gene);
+
+    // Ensure GREEN-DB regulatory links include GREENDB-<std_type> in consequence
+    // (direct from cohort_analysis, with INFO fallback for older Parquet outputs).
+    let consequence = toStringOrNull(raw.consequence);
+    if (isClosest || isControlled || linkSource.includes('regulatory')) {
+      const terms = new Set(
+        (consequence ?? '')
+          .split('&')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
+      if (![...terms].some((t) => t.startsWith('GREENDB-'))) {
+        const rawStdType =
+          infoColumns['info_greendb_stdtype'] ??
+          infoColumns['info_GREENDB_STDTYPE'] ??
+          infoMap['greendb_stdtype'] ??
+          infoMap['std_type'];
+        if (typeof rawStdType === 'string' && rawStdType.trim()) {
+          for (const tok of rawStdType.split(/[,;&|]+/)) {
+            const clean = tok.trim();
+            if (clean && clean !== '.' && clean.toLowerCase() !== 'na') {
+              terms.add(`GREENDB-${clean}`);
+            }
+          }
+          if (terms.size > 0) {
+            consequence = [...terms].join('&');
+          }
+        }
+      }
+    }
 
     return {
       rowKey: `${cohortMetadata.table_type}::${familyId}::${variantId}::${geneSymbol ?? ''}::${idx}`,
@@ -237,12 +271,12 @@ export async function parseParquetBuffer(
       gene_symbol: geneSymbol,
       raw_gene_symbol: toStringOrNull(raw.raw_gene_symbol),
       ensembl_gene_id: toStringOrNull(raw.ensembl_gene_id),
-      link_source: toStringRequired(raw.link_source, 'none'),
-      is_closest_gene: toBoolean(raw.is_closest_gene),
-      is_controlled_gene: toBoolean(raw.is_controlled_gene),
+      link_source: linkSource,
+      is_closest_gene: isClosest,
+      is_controlled_gene: isControlled,
       regulatory_region_ids: regulatoryRegionIds,
       regionIdsList: parseCommaList(regulatoryRegionIds),
-      consequence: toStringOrNull(raw.consequence),
+      consequence,
       impact: toStringOrNull(raw.impact),
       transcript_id: toStringOrNull(raw.transcript_id),
       clinvar_sig: toStringOrNull(raw.clinvar_sig),
@@ -260,7 +294,7 @@ export async function parseParquetBuffer(
       proband_dp: toNumberOrNull(raw.proband_dp),
       proband_ab: toNumberOrNull(raw.proband_ab),
       info_json: infoJson,
-      infoMap: parseJsonObjectSafe(infoJson),
+      infoMap,
       infoColumns,
     };
   });

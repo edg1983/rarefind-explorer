@@ -24,7 +24,7 @@ func testDistFS() fstest.MapFS {
 }
 
 func TestStaticServingAndSpaFallback(t *testing.T) {
-	handler := newAppHandler(testDistFS(), "")
+	handler := newAppHandler(testDistFS(), "", nil, "")
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()
@@ -72,7 +72,7 @@ func TestDataDirManifestAndTraversalGuard(t *testing.T) {
 		t.Fatalf("write ignored file: %v", err)
 	}
 
-	handler := newAppHandler(testDistFS(), tmpDir)
+	handler := newAppHandler(testDistFS(), tmpDir, nil, "")
 
 	// Manifest lists only allowed genomics files
 	recList := httptest.NewRecorder()
@@ -129,5 +129,49 @@ func TestDataDirManifestAndTraversalGuard(t *testing.T) {
 		if recAttack.Code != http.StatusForbidden && recAttack.Code != http.StatusBadRequest {
 			t.Fatalf("traversal %q expected 403/400, got %d", attack, recAttack.Code)
 		}
+	}
+}
+
+func TestConfigEndpointAndPanelAppValidation(t *testing.T) {
+	// Unconfigured /api/config returns configured:false
+	handlerNone := newAppHandler(testDistFS(), "", nil, "")
+	recNone := httptest.NewRecorder()
+	handlerNone.ServeHTTP(recNone, httptest.NewRequest(http.MethodGet, "/api/config", nil))
+	if recNone.Code != http.StatusOK || !strings.Contains(recNone.Body.String(), `"configured":false`) {
+		t.Fatalf("expected unconfigured /api/config response, got %d %q", recNone.Code, recNone.Body.String())
+	}
+
+	// Valid config file served via /api/config
+	tmpDir := t.TempDir()
+	cfgPath := filepath.Join(tmpDir, "session.json")
+	rawCfg := `{"version":"1.0","af":{"cohortAfField":"AF","populationAfField":"gnomad_af"}}`
+	if err := os.WriteFile(cfgPath, []byte(rawCfg), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	cfgBytes, cfgName, err := loadConfigFile(cfgPath)
+	if err != nil {
+		t.Fatalf("loadConfigFile valid: %v", err)
+	}
+	handlerCfg := newAppHandler(testDistFS(), "", cfgBytes, cfgName)
+	recCfg := httptest.NewRecorder()
+	handlerCfg.ServeHTTP(recCfg, httptest.NewRequest(http.MethodGet, "/api/config", nil))
+	if recCfg.Code != http.StatusOK || !strings.Contains(recCfg.Body.String(), `"configured":true`) || !strings.Contains(recCfg.Body.String(), `"gnomad_af"`) {
+		t.Fatalf("expected configured /api/config response, got %d %q", recCfg.Code, recCfg.Body.String())
+	}
+
+	// Invalid JSON config fails fast
+	badPath := filepath.Join(tmpDir, "bad.json")
+	if err := os.WriteFile(badPath, []byte("{not json"), 0o600); err != nil {
+		t.Fatalf("write bad config: %v", err)
+	}
+	if _, _, err := loadConfigFile(badPath); err == nil {
+		t.Fatalf("expected error for invalid JSON config")
+	}
+
+	// PanelApp proxy rejects unsafe paths
+	recBadProxy := httptest.NewRecorder()
+	handlerCfg.ServeHTTP(recBadProxy, httptest.NewRequest(http.MethodGet, "/api/panelapp/..%2fsecret", nil))
+	if recBadProxy.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unsafe panelapp path, got %d", recBadProxy.Code)
 	}
 }

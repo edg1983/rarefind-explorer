@@ -142,14 +142,29 @@ test.describe('Variant Explorer E2E against release/variant_explorer-linux-amd64
     await page.getByTestId('tab-funnel').click();
     await expect(page.getByTestId('filter-funnel-table')).toContainText('Unfiltered');
 
-    // 5. Pedigree & Samples
-    await page.getByTestId('tab-pedigree').click();
+    // 5. Pedigree in Overview (hidden for ALL families, shown with connecting lines for single family; Pedigree tab removed)
+    await expect(page.getByTestId('tab-pedigree')).toHaveCount(0);
+    await page.getByTestId('tab-overview').click();
+    await expect(page.getByTestId('overview-pedigree-panel')).toHaveCount(0);
+    await page.getByTestId('active-family-select').selectOption('FAM1');
+    await expect(page.getByTestId('overview-pedigree-panel')).toBeVisible();
+    await expect(page.getByTestId('pedigree-mating-line')).toHaveCount(1);
+    await expect(page.getByTestId('pedigree-child-line')).toHaveCount(1);
     await expect(page.getByTestId('pedigree-table')).toContainText('FAM1_PROBAND');
+    await page.getByTestId('active-family-select').selectOption('ALL');
 
-    // 6. ClinVar P/LP Bypass badge
+    // 6. ClinVar P/LP Bypass badge & ACMG SF v3.3 panel
     await page.getByTestId('tab-clinvar').click();
+    await expect(page.getByTestId('acmg-section')).toBeVisible();
+    await expect(page.getByTestId('acmg-source-label')).toContainText('ACMG SF v3.3');
     await expect(page.getByTestId('clinvar-table')).toContainText('CLINGENE');
     await expect(page.getByTestId('clinvar-badge-rescued')).toContainText('Rescued');
+
+    // 6b. Searchable Docs tab
+    await page.getByTestId('tab-docs').click();
+    await expect(page.getByTestId('docs-view')).toBeVisible();
+    await page.getByTestId('docs-search-input').fill('PanelApp');
+    await expect(page.getByTestId('doc-card-genes-gado-panelapp')).toBeVisible();
 
     // 7. GADO Folder/Multi-file mode (ignores samples.txt, handles Rank before Zscore)
     await page.getByTestId('tab-genes').click();

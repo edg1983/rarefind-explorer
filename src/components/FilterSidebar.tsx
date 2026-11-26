@@ -1,19 +1,23 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  CarrierCountRule,
+  ConsequenceInfoCondition,
+  ConsequenceInfoOperator,
+  ConsequenceInfoRule,
+  ConsequenceRuleMode,
+  CustomFilterPreset,
   FilterState,
   InfoColumnMeta,
   InheritanceModel,
   PedSample,
   ProvenanceMode,
   SegregationApplyMode,
-  SegregationConfig,
 } from '../types/variant';
 import {
   applySegregationPreset,
   createDefaultFilterState,
   FILTER_PRESETS,
 } from '../lib/filters';
+import { mergeFilterState } from '../lib/appConfig';
 import { exportFilterSettingsJson, triggerTextDownload } from '../lib/export';
 
 interface FilterSidebarProps {
@@ -26,10 +30,38 @@ interface FilterSidebarProps {
   customGeneCount: number;
   hasGado: boolean;
   onRestoreLastFilters: () => void;
+  customPresets?: CustomFilterPreset[];
+  onSaveCustomPreset?: (preset: CustomFilterPreset) => void;
+  onDeleteCustomPreset?: (id: string) => void;
+  availableConsequences?: string[];
 }
 
 const MODELS: InheritanceModel[] = ['dominant', 'recessive', 'denovo', 'compound_het'];
 const IMPACTS = ['HIGH', 'MODERATE', 'LOW', 'MODIFIER'];
+const DEFAULT_CONSEQUENCES = [
+  'missense_variant',
+  'splice_region_variant',
+  'splice_donor_variant',
+  'splice_acceptor_variant',
+  'stop_gained',
+  'frameshift_variant',
+  'inframe_deletion',
+  'inframe_insertion',
+  'start_lost',
+  'stop_lost',
+  'synonymous_variant',
+  'intron_variant',
+  '5_prime_UTR_variant',
+  '3_prime_UTR_variant',
+  'upstream_gene_variant',
+  'downstream_gene_variant',
+  'GREENDB-enhancer',
+  'GREENDB-promoter',
+  'GREENDB-bivalent',
+  'GREENDB-silencer',
+  'GREENDB-insulator',
+];
+const CONSEQUENCE_OPS: ConsequenceInfoOperator[] = ['>', '>=', '<', '<=', '==', '!=', 'contains'];
 
 export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   filter,
@@ -41,9 +73,25 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   customGeneCount,
   hasGado,
   onRestoreLastFilters,
+  customPresets = [],
+  onSaveCustomPreset,
+  onDeleteCustomPreset,
+  availableConsequences = [],
 }) => {
   const [selectedPreset, setSelectedPreset] = useState('default');
   const [jsonError, setJsonError] = useState<string | null>(null);
+  const [showPresetForm, setShowPresetForm] = useState(false);
+  const [newPresetLabel, setNewPresetLabel] = useState('');
+  const [newPresetDesc, setNewPresetDesc] = useState('');
+  const [ruleConseqSearch, setRuleConseqSearch] = useState<Record<string, string>>({});
+
+  const consequenceOptions = useMemo(() => {
+    const set = new Set<string>(DEFAULT_CONSEQUENCES);
+    availableConsequences.forEach((c) => {
+      if (c.trim()) set.add(c.trim());
+    });
+    return [...set].sort();
+  }, [availableConsequences]);
 
   const toggleInList = <T extends string>(list: T[], item: T): T[] =>
     list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
@@ -57,70 +105,102 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error('Invalid filter JSON object');
       }
-      const defaults = createDefaultFilterState();
-      const defaultSeg = defaults.segregation;
-      const parsedSeg: Partial<SegregationConfig> =
-        parsed.segregation &&
-        typeof parsed.segregation === 'object' &&
-        !Array.isArray(parsed.segregation)
-          ? parsed.segregation
-          : {};
-      const mergeCarrierRule = (fallback: CarrierCountRule, raw: unknown): CarrierCountRule => {
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fallback;
-        const r = raw as Partial<CarrierCountRule>;
-        return {
-          enabled: typeof r.enabled === 'boolean' ? r.enabled : fallback.enabled,
-          op:
-            r.op === '>=' || r.op === '<=' || r.op === '==' || r.op === '>' || r.op === '<'
-              ? r.op
-              : fallback.op,
-          value:
-            typeof r.value === 'number' && Number.isFinite(r.value) ? r.value : fallback.value,
-        };
-      };
-      onChange({
-        ...defaults,
-        ...parsed,
-        inheritanceModels: Array.isArray(parsed.inheritanceModels)
-          ? parsed.inheritanceModels
-          : defaults.inheritanceModels,
-        sourceTypes: Array.isArray(parsed.sourceTypes)
-          ? parsed.sourceTypes
-          : defaults.sourceTypes,
-        svTypes: Array.isArray(parsed.svTypes) ? parsed.svTypes : defaults.svTypes,
-        impacts: Array.isArray(parsed.impacts) ? parsed.impacts : defaults.impacts,
-        linkSources: Array.isArray(parsed.linkSources)
-          ? parsed.linkSources
-          : defaults.linkSources,
-        infoFilters:
-          parsed.infoFilters &&
-          typeof parsed.infoFilters === 'object' &&
-          !Array.isArray(parsed.infoFilters)
-            ? parsed.infoFilters
-            : {},
-        segregation: {
-          ...defaultSeg,
-          ...parsedSeg,
-          homAffected: mergeCarrierRule(defaultSeg.homAffected, parsedSeg.homAffected),
-          homUnaffected: mergeCarrierRule(defaultSeg.homUnaffected, parsedSeg.homUnaffected),
-          hetAffected: mergeCarrierRule(defaultSeg.hetAffected, parsedSeg.hetAffected),
-          hetUnaffected: mergeCarrierRule(defaultSeg.hetUnaffected, parsedSeg.hetUnaffected),
-          comphetAffected: mergeCarrierRule(defaultSeg.comphetAffected, parsedSeg.comphetAffected),
-          dnmAffected: mergeCarrierRule(defaultSeg.dnmAffected, parsedSeg.dnmAffected),
-          sampleGenotypes:
-            parsedSeg.sampleGenotypes &&
-            typeof parsedSeg.sampleGenotypes === 'object' &&
-            !Array.isArray(parsedSeg.sampleGenotypes)
-              ? parsedSeg.sampleGenotypes
-              : defaultSeg.sampleGenotypes,
-        },
-      });
+      onChange(mergeFilterState(parsed));
       setJsonError(null);
     } catch {
       setJsonError('Invalid filter settings JSON file.');
     }
     e.target.value = '';
   };
+
+  const handleApplyPreset = (presetId: string) => {
+    setSelectedPreset(presetId);
+    const builtIn = FILTER_PRESETS.find((x) => x.id === presetId);
+    if (builtIn) {
+      onChange(builtIn.apply(filter));
+      return;
+    }
+    const custom = customPresets.find((x) => x.id === presetId);
+    if (custom) {
+      onChange({
+        ...mergeFilterState(custom.filter),
+        familyId: filter.familyId,
+      });
+    }
+  };
+
+  const handleCreateCustomPreset = () => {
+    const label = newPresetLabel.trim();
+    if (!label || !onSaveCustomPreset) return;
+    const slug = label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '');
+    const id = `custom_${slug || Date.now()}`;
+    const { familyId: _omitFamily, ...filterSnapshot } = filter;
+    onSaveCustomPreset({
+      id,
+      label,
+      description: newPresetDesc.trim() || undefined,
+      filter: filterSnapshot,
+    });
+    setSelectedPreset(id);
+    setNewPresetLabel('');
+    setNewPresetDesc('');
+    setShowPresetForm(false);
+  };
+
+  const addConsequenceRule = () => {
+    const ruleId = `crule_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const defaultCol = infoColumns[0]?.label ?? '';
+    const nextRule: ConsequenceInfoRule = {
+      id: ruleId,
+      enabled: true,
+      consequences: ['missense_variant'],
+      conditionLogic: 'AND',
+      conditions: [
+        {
+          id: `${ruleId}_c1`,
+          infoColumn: defaultCol,
+          op: '>=',
+          value: '',
+          includeMissing: false,
+        },
+      ],
+    };
+    onChange({
+      ...filter,
+      consequenceInfoRules: [...filter.consequenceInfoRules, nextRule],
+    });
+  };
+
+  const updateConsequenceRule = (ruleId: string, updater: (r: ConsequenceInfoRule) => ConsequenceInfoRule) => {
+    onChange({
+      ...filter,
+      consequenceInfoRules: filter.consequenceInfoRules.map((r) => (r.id === ruleId ? updater(r) : r)),
+    });
+  };
+
+  const removeConsequenceRule = (ruleId: string) => {
+    onChange({
+      ...filter,
+      consequenceInfoRules: filter.consequenceInfoRules.filter((r) => r.id !== ruleId),
+    });
+  };
+
+  const addRuleCondition = (ruleId: string) => {
+    const defaultCol = infoColumns[0]?.label ?? '';
+    const newCond: ConsequenceInfoCondition = {
+      id: `cond_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      infoColumn: defaultCol,
+      op: '>=',
+      value: '',
+      includeMissing: false,
+    };
+    updateConsequenceRule(ruleId, (r) => ({ ...r, conditions: [...r.conditions, newCond] }));
+  };
+
+  const isSelectedCustomPreset = customPresets.some((p) => p.id === selectedPreset);
 
   return (
     <aside className="filter-sidebar" aria-label="Variant Filters">
@@ -144,22 +224,87 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
       </div>
 
       <div className="filter-group">
-        <label htmlFor="filter-preset-select">Preset</label>
+        <div className="group-header-row">
+          <label htmlFor="filter-preset-select">Preset</label>
+          {onSaveCustomPreset && (
+            <button
+              type="button"
+              className="btn-xs"
+              data-testid="toggle-create-preset-btn"
+              onClick={() => setShowPresetForm((v) => !v)}
+            >
+              {showPresetForm ? 'Cancel' : '+ Save Preset'}
+            </button>
+          )}
+        </div>
         <select
           id="filter-preset-select"
+          data-testid="filter-preset-select"
           value={selectedPreset}
-          onChange={(e) => {
-            const p = FILTER_PRESETS.find((x) => x.id === e.target.value);
-            setSelectedPreset(e.target.value);
-            if (p) onChange(p.apply(filter));
-          }}
+          onChange={(e) => handleApplyPreset(e.target.value)}
         >
-          {FILTER_PRESETS.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.label}
-            </option>
-          ))}
+          <optgroup label="Built-in Presets">
+            {FILTER_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </optgroup>
+          {customPresets.length > 0 && (
+            <optgroup label="Custom Presets">
+              {customPresets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  ★ {p.label}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
+
+        {isSelectedCustomPreset && onDeleteCustomPreset && (
+          <div className="btn-row-tight mt-xs">
+            <button
+              type="button"
+              className="btn-xs"
+              data-testid="delete-custom-preset-btn"
+              onClick={() => {
+                onDeleteCustomPreset(selectedPreset);
+                setSelectedPreset('default');
+              }}
+            >
+              Delete Selected Preset
+            </button>
+          </div>
+        )}
+
+        {showPresetForm && onSaveCustomPreset && (
+          <div className="preset-creator mt-xs" data-testid="custom-preset-form">
+            <input
+              type="text"
+              data-testid="custom-preset-name-input"
+              value={newPresetLabel}
+              onChange={(e) => setNewPresetLabel(e.target.value)}
+              placeholder="Preset name (e.g. Missense CADD>20 + Splice)"
+            />
+            <input
+              type="text"
+              className="mt-xs"
+              data-testid="custom-preset-desc-input"
+              value={newPresetDesc}
+              onChange={(e) => setNewPresetDesc(e.target.value)}
+              placeholder="Optional description..."
+            />
+            <button
+              type="button"
+              className="btn-primary btn-xs mt-xs"
+              data-testid="save-custom-preset-btn"
+              disabled={!newPresetLabel.trim()}
+              onClick={handleCreateCustomPreset}
+            >
+              Save Current Filters as Preset
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="filter-group">
@@ -350,6 +495,321 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
           placeholder="Consequence contains (e.g. missense)"
         />
       </div>
+
+      <details
+        className="filter-group"
+        open={filter.consequenceInfoRules.length > 0}
+        data-testid="consequence-info-rules-section"
+      >
+        <summary className="group-label">
+          Consequence-Specific INFO Rules ({filter.consequenceInfoRules.length})
+        </summary>
+        <p className="muted-small mt-xs">
+          Combine separate INFO thresholds per consequence (e.g. missense with CADD &gt; 20 +
+          splice_region with spliceAI &gt;= 0.5).
+        </p>
+        <label className="mt-xs" htmlFor="consequence-rule-mode-select">
+          Rule Combination Mode
+        </label>
+        <select
+          id="consequence-rule-mode-select"
+          data-testid="consequence-rule-mode-select"
+          value={filter.consequenceRuleMode}
+          onChange={(e) =>
+            onChange({
+              ...filter,
+              consequenceRuleMode: e.target.value as ConsequenceRuleMode,
+            })
+          }
+        >
+          <option value="include_matching">Keep only variants matching a rule (Union / OR)</option>
+          <option value="gate_by_consequence">
+            Gate matching consequences; keep other consequences
+          </option>
+        </select>
+
+        <datalist id="consequence-terms-datalist">
+          {consequenceOptions.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+        <datalist id="info-fields-datalist">
+          {infoColumns.map((c) => (
+            <option key={c.name} value={c.label} />
+          ))}
+        </datalist>
+
+        <div className="consequence-rules-list mt-xs">
+          {filter.consequenceInfoRules.map((rule, rIdx) => {
+            const csqFilter = (ruleConseqSearch[rule.id] ?? '').trim().toLowerCase();
+            const filteredCsqOptions = csqFilter
+              ? consequenceOptions.filter((c) => c.toLowerCase().includes(csqFilter))
+              : consequenceOptions;
+            const logic = rule.conditionLogic ?? 'AND';
+            return (
+              <div
+                key={rule.id}
+                className="consequence-rule-card"
+                data-testid={`consequence-rule-${rIdx}`}
+              >
+                <div className="group-header-row">
+                  <label className="checkbox-inline">
+                    <input
+                      type="checkbox"
+                      checked={rule.enabled}
+                      onChange={(e) =>
+                        updateConsequenceRule(rule.id, (r) => ({ ...r, enabled: e.target.checked }))
+                      }
+                    />
+                    <strong>Rule #{rIdx + 1}</strong>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-xs"
+                    onClick={() => removeConsequenceRule(rule.id)}
+                  >
+                    Remove
+                  </button>
+                </div>
+
+                <div className="mt-xs">
+                  <span className="muted-small">
+                    Selected Consequences ({rule.consequences.length}):
+                  </span>
+                  <div className="conseq-chip-row mt-xs" data-testid={`consequence-rule-chips-${rIdx}`}>
+                    {rule.consequences.length === 0 ? (
+                      <span className="muted-small">Any consequence</span>
+                    ) : (
+                      rule.consequences.map((csq) => (
+                        <span key={csq} className="conseq-chip">
+                          {csq}
+                          <button
+                            type="button"
+                            className="chip-close"
+                            aria-label={`Remove consequence ${csq}`}
+                            onClick={() =>
+                              updateConsequenceRule(rule.id, (r) => ({
+                                ...r,
+                                consequences: r.consequences.filter((x) => x !== csq),
+                              }))
+                            }
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="btn-row-tight mt-xs">
+                    <input
+                      type="text"
+                      data-testid={`consequence-rule-csq-${rIdx}`}
+                      aria-label={`Search or add consequences for rule ${rIdx + 1}`}
+                      value={ruleConseqSearch[rule.id] ?? ''}
+                      onChange={(e) =>
+                        setRuleConseqSearch((prev) => ({ ...prev, [rule.id]: e.target.value }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const raw = (ruleConseqSearch[rule.id] ?? '').trim();
+                          if (!raw) return;
+                          const toAdd = raw
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          updateConsequenceRule(rule.id, (r) => ({
+                            ...r,
+                            consequences: [...new Set([...r.consequences, ...toAdd])],
+                          }));
+                          setRuleConseqSearch((prev) => ({ ...prev, [rule.id]: '' }));
+                        }
+                      }}
+                      placeholder="Filter / add consequence..."
+                      style={{ flex: 1, minWidth: 0 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn-xs"
+                      data-testid={`consequence-rule-add-csq-${rIdx}`}
+                      onClick={() => {
+                        const raw = (ruleConseqSearch[rule.id] ?? '').trim();
+                        if (!raw) return;
+                        const toAdd = raw
+                          .split(',')
+                          .map((s) => s.trim())
+                          .filter(Boolean);
+                        updateConsequenceRule(rule.id, (r) => ({
+                          ...r,
+                          consequences: [...new Set([...r.consequences, ...toAdd])],
+                        }));
+                        setRuleConseqSearch((prev) => ({ ...prev, [rule.id]: '' }));
+                      }}
+                    >
+                      Add
+                    </button>
+                  </div>
+
+                  <div
+                    className="conseq-multi-picker mt-xs"
+                    data-testid={`consequence-rule-picker-${rIdx}`}
+                    role="group"
+                    aria-label={`Select multiple consequences for rule ${rIdx + 1}`}
+                  >
+                    {filteredCsqOptions.map((csq) => {
+                      const checked = rule.consequences.includes(csq);
+                      return (
+                        <label key={csq} className="checkbox-inline conseq-option">
+                          <input
+                            type="checkbox"
+                            data-testid={`consequence-opt-${rIdx}-${csq}`}
+                            checked={checked}
+                            onChange={() =>
+                              updateConsequenceRule(rule.id, (r) => ({
+                                ...r,
+                                consequences: checked
+                                  ? r.consequences.filter((x) => x !== csq)
+                                  : [...r.consequences, csq],
+                              }))
+                            }
+                          />
+                          <span>{csq}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="mt-xs" htmlFor={`rule-logic-${rule.id}`}>
+                  INFO Condition Logic (within this consequence group)
+                </label>
+                <select
+                  id={`rule-logic-${rule.id}`}
+                  data-testid={`consequence-rule-logic-${rIdx}`}
+                  value={logic}
+                  onChange={(e) =>
+                    updateConsequenceRule(rule.id, (r) => ({
+                      ...r,
+                      conditionLogic: e.target.value as 'AND' | 'OR',
+                    }))
+                  }
+                >
+                  <option value="AND">ALL conditions must match (AND)</option>
+                  <option value="OR">ANY condition can match (OR)</option>
+                </select>
+
+                {rule.conditions.map((cond, cIdx) => (
+                  <div key={cond.id} className="rule-cond-block mt-xs">
+                    <input
+                      type="text"
+                      list="info-fields-datalist"
+                      data-testid={`consequence-rule-col-${rIdx}-${cIdx}`}
+                      aria-label={`Rule ${rIdx + 1} condition ${cIdx + 1} INFO column`}
+                      value={cond.infoColumn}
+                      onChange={(e) =>
+                        updateConsequenceRule(rule.id, (r) => ({
+                          ...r,
+                          conditions: r.conditions.map((c) =>
+                            c.id === cond.id ? { ...c, infoColumn: e.target.value } : c
+                          ),
+                        }))
+                      }
+                      placeholder="INFO column (e.g. cadd_phred)"
+                    />
+                    <div className="two-col mt-xs">
+                      <select
+                        data-testid={`consequence-rule-op-${rIdx}-${cIdx}`}
+                        aria-label={`Rule ${rIdx + 1} condition ${cIdx + 1} operator`}
+                        value={cond.op}
+                        onChange={(e) =>
+                          updateConsequenceRule(rule.id, (r) => ({
+                            ...r,
+                            conditions: r.conditions.map((c) =>
+                              c.id === cond.id
+                                ? { ...c, op: e.target.value as ConsequenceInfoOperator }
+                                : c
+                            ),
+                          }))
+                        }
+                      >
+                        {CONSEQUENCE_OPS.map((op) => (
+                          <option key={op} value={op}>
+                            {op}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        data-testid={`consequence-rule-val-${rIdx}-${cIdx}`}
+                        aria-label={`Rule ${rIdx + 1} condition ${cIdx + 1} value`}
+                        value={cond.value}
+                        onChange={(e) =>
+                          updateConsequenceRule(rule.id, (r) => ({
+                            ...r,
+                            conditions: r.conditions.map((c) =>
+                              c.id === cond.id ? { ...c, value: e.target.value } : c
+                            ),
+                          }))
+                        }
+                        placeholder="Value (e.g. 20)"
+                      />
+                    </div>
+                    <div className="group-header-row mt-xs">
+                      <label className="checkbox-inline">
+                        <input
+                          type="checkbox"
+                          checked={cond.includeMissing}
+                          onChange={(e) =>
+                            updateConsequenceRule(rule.id, (r) => ({
+                              ...r,
+                              conditions: r.conditions.map((c) =>
+                                c.id === cond.id ? { ...c, includeMissing: e.target.checked } : c
+                              ),
+                            }))
+                          }
+                        />
+                        Include missing
+                      </label>
+                      {rule.conditions.length > 1 && (
+                        <button
+                          type="button"
+                          className="btn-xs"
+                          onClick={() =>
+                            updateConsequenceRule(rule.id, (r) => ({
+                              ...r,
+                              conditions: r.conditions.filter((c) => c.id !== cond.id),
+                            }))
+                          }
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="btn-xs mt-xs"
+                  data-testid={`consequence-rule-add-cond-${rIdx}`}
+                  onClick={() => addRuleCondition(rule.id)}
+                >
+                  + Add {logic} Condition
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          className="btn-secondary btn-xs mt-xs"
+          data-testid="add-consequence-rule-btn"
+          onClick={addConsequenceRule}
+        >
+          + Add Consequence INFO Rule
+        </button>
+      </details>
 
       <div className="filter-group">
         <span className="group-label">Proband Quality (GQ / DP / AB)</span>

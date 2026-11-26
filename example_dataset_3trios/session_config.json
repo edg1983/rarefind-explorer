@@ -1,0 +1,115 @@
+{
+  "version": "1.0",
+  "af": {
+    "cohortAfField": "AF",
+    "populationAfField": "gnomad_popmax_af"
+  },
+  "customGenes": [
+    "BRCA1",
+    "TP53",
+    "GAA",
+    "NF2",
+    "MUTYH",
+    "PCSK9",
+    "SDHB",
+    "LMNA",
+    "RYR2",
+    "TNNT2",
+    "RPE65",
+    "CASQ2",
+    "CACNA1S"
+  ],
+  "presets": [
+    {
+      "id": "rare_coding_and_greendb_l3",
+      "label": "Rare Coding (LoF/Missense) + GREEN-DB Level >= 3",
+      "description": "High-impact LoF, missense variants, and GREEN-DB enhancer/promoter/bivalent regulatory variants with greendb_level >= 3 and gnomAD popmax AF <= 0.005",
+      "filter": {
+        "consequenceRuleMode": "include_matching",
+        "consequenceInfoRules": [
+          {
+            "id": "rule_lof",
+            "label": "High-impact LoF",
+            "enabled": true,
+            "consequences": [
+              "stop_gained",
+              "frameshift_variant",
+              "splice_donor_variant",
+              "splice_acceptor_variant",
+              "start_lost"
+            ],
+            "conditionLogic": "AND",
+            "conditions": []
+          },
+          {
+            "id": "rule_missense",
+            "label": "Rare Missense / Inframe",
+            "enabled": true,
+            "consequences": [
+              "missense_variant",
+              "inframe_deletion",
+              "inframe_insertion"
+            ],
+            "conditionLogic": "AND",
+            "conditions": [
+              {
+                "id": "c_miss_af",
+                "infoColumn": "gnomad_popmax_af",
+                "op": "<=",
+                "value": "0.001",
+                "includeMissing": true
+              }
+            ]
+          },
+          {
+            "id": "rule_greendb_reg",
+            "label": "High-Confidence GREEN-DB Regulatory",
+            "enabled": true,
+            "consequences": [
+              "GREENDB-enhancer",
+              "GREENDB-promoter",
+              "GREENDB-bivalent"
+            ],
+            "conditionLogic": "AND",
+            "conditions": [
+              {
+                "id": "c_reg_lvl",
+                "infoColumn": "greendb_level",
+                "op": ">=",
+                "value": "3",
+                "includeMissing": false
+              }
+            ]
+          }
+        ],
+        "infoFilters": {
+          "info_gnomad_popmax_af": {
+            "min": "",
+            "max": "0.005",
+            "text": "",
+            "boolValue": "any",
+            "includeMissing": true
+          }
+        }
+      }
+    },
+    {
+      "id": "high_conf_denovo_sv_coding",
+      "label": "Ultra-Rare De Novo & SVs",
+      "description": "De novo candidates and structural variants across all 3 trios",
+      "filter": {
+        "inheritanceModels": ["denovo"],
+        "inheritanceMatchMode": "ANY",
+        "infoFilters": {
+          "info_gnomad_popmax_af": {
+            "min": "",
+            "max": "0.001",
+            "text": "",
+            "boolValue": "any",
+            "includeMissing": true
+          }
+        }
+      }
+    }
+  ]
+}

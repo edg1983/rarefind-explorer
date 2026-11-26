@@ -1,6 +1,9 @@
 import {
   BedInterval,
   CarrierCountRule,
+  ConsequenceInfoCondition,
+  ConsequenceInfoRule,
+  ConsequenceRuleMode,
   CountOperator,
   DynamicInfoFilter,
   FilterState,
@@ -69,6 +72,8 @@ export function createDefaultFilterState(): FilterState {
     customBedOnly: false,
     segregation: createDefaultSegregationConfig(),
     infoFilters: {},
+    consequenceInfoRules: [],
+    consequenceRuleMode: 'include_matching',
     logicMode: 'AND',
   };
 }
@@ -380,6 +385,130 @@ export function evaluateDynamicInfoFilter(
   return true;
 }
 
+function resolveRowInfoValue(row: VariantRow, configuredField: string): unknown {
+  const trimmed = configuredField.trim();
+  if (!trimmed) return undefined;
+  if (trimmed in row.infoColumns) return row.infoColumns[trimmed];
+  const bare = trimmed.toLowerCase().startsWith('info_') ? trimmed.slice(5) : trimmed;
+  const prefixed = `info_${bare}`;
+  if (prefixed in row.infoColumns) return row.infoColumns[prefixed];
+  const lower = trimmed.toLowerCase();
+  const lowerBare = bare.toLowerCase();
+  const lowerPrefixed = `info_${lowerBare}`;
+  for (const [k, v] of Object.entries(row.infoColumns)) {
+    const kl = k.toLowerCase();
+    if (kl === lower || kl === lowerPrefixed || kl === lowerBare) {
+      return v;
+    }
+  }
+  if (trimmed in row.infoMap) return row.infoMap[trimmed];
+  if (bare in row.infoMap) return row.infoMap[bare];
+  for (const [k, v] of Object.entries(row.infoMap)) {
+    if (k.toLowerCase() === lowerBare) return v;
+  }
+  return undefined;
+}
+
+export function evaluateConsequenceInfoCondition(
+  row: VariantRow,
+  cond: ConsequenceInfoCondition
+): boolean {
+  const field = cond.infoColumn.trim();
+  const expectedRaw = cond.value.trim();
+  if (!field || !expectedRaw) return true;
+
+  const rawVal = resolveRowInfoValue(row, field);
+  if (
+    rawVal === null ||
+    rawVal === undefined ||
+    (typeof rawVal === 'string' && rawVal.trim() === '')
+  ) {
+    return cond.includeMissing;
+  }
+
+  if (cond.op === 'contains') {
+    return String(rawVal).toLowerCase().includes(expectedRaw.toLowerCase());
+  }
+
+  const expectedNum = Number(expectedRaw);
+  const actualNum =
+    typeof rawVal === 'number'
+      ? rawVal
+      : typeof rawVal === 'boolean'
+        ? Number.NaN
+        : Number(rawVal);
+
+  if (cond.op === '>' || cond.op === '>=' || cond.op === '<' || cond.op === '<=') {
+    if (!Number.isFinite(expectedNum) || !Number.isFinite(actualNum)) {
+      return cond.includeMissing;
+    }
+    if (cond.op === '>') return actualNum > expectedNum;
+    if (cond.op === '>=') return actualNum >= expectedNum;
+    if (cond.op === '<') return actualNum < expectedNum;
+    return actualNum <= expectedNum;
+  }
+
+  // == or !=
+  if (Number.isFinite(expectedNum) && Number.isFinite(actualNum)) {
+    return cond.op === '==' ? actualNum === expectedNum : actualNum !== expectedNum;
+  }
+  const actualStr = String(rawVal).trim().toLowerCase();
+  const expectedStr = expectedRaw.toLowerCase();
+  return cond.op === '==' ? actualStr === expectedStr : actualStr !== expectedStr;
+}
+
+export function rowMatchesConsequenceTerms(row: VariantRow, consequences: string[]): boolean {
+  const cleanTerms = consequences.map((c) => c.trim().toLowerCase()).filter(Boolean);
+  if (cleanTerms.length === 0 || cleanTerms.includes('*') || cleanTerms.includes('any')) {
+    return true;
+  }
+  const rawCsq = (row.consequence ?? '').toLowerCase();
+  if (!rawCsq) return false;
+  const rowTokens = rawCsq
+    .split(/[&,;\s]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  return cleanTerms.some(
+    (term) => rawCsq.includes(term) || rowTokens.some((tok) => tok === term || tok.includes(term))
+  );
+}
+
+export function evaluateConsequenceInfoRules(
+  row: VariantRow,
+  rules: ConsequenceInfoRule[],
+  mode: ConsequenceRuleMode = 'include_matching'
+): boolean {
+  const activeRules = rules.filter(
+    (r) =>
+      r.enabled &&
+      (r.consequences.some((c) => c.trim().length > 0) ||
+        r.conditions.some((c) => c.infoColumn.trim().length > 0 && c.value.trim().length > 0))
+  );
+  if (activeRules.length === 0) return true;
+
+  const evalConditions = (rule: ConsequenceInfoRule): boolean => {
+    const activeConds = rule.conditions.filter(
+      (c) => c.infoColumn.trim().length > 0 && c.value.trim().length > 0
+    );
+    if (activeConds.length === 0) return true;
+    if (rule.conditionLogic === 'OR') {
+      return activeConds.some((cond) => evaluateConsequenceInfoCondition(row, cond));
+    }
+    return activeConds.every((cond) => evaluateConsequenceInfoCondition(row, cond));
+  };
+
+  if (mode === 'gate_by_consequence') {
+    const targeting = activeRules.filter((r) => rowMatchesConsequenceTerms(row, r.consequences));
+    if (targeting.length === 0) return true;
+    return targeting.some((r) => evalConditions(r));
+  }
+
+  // Default: include_matching (union across enabled rules)
+  return activeRules.some(
+    (r) => rowMatchesConsequenceTerms(row, r.consequences) && evalConditions(r)
+  );
+}
+
 export function evaluateVariantAttributes(row: VariantRow, filter: FilterState): boolean {
   const checks: boolean[] = [];
 
@@ -455,6 +584,24 @@ export function evaluateVariantAttributes(row: VariantRow, filter: FilterState):
       rule.text.trim().length > 0;
     if (hasConstraint) {
       checks.push(evaluateDynamicInfoFilter(row, colName, rule));
+    }
+  }
+
+  if (Array.isArray(filter.consequenceInfoRules) && filter.consequenceInfoRules.length > 0) {
+    const hasActiveRule = filter.consequenceInfoRules.some(
+      (r) =>
+        r.enabled &&
+        (r.consequences.some((c) => c.trim().length > 0) ||
+          r.conditions.some((c) => c.infoColumn.trim().length > 0 && c.value.trim().length > 0))
+    );
+    if (hasActiveRule) {
+      checks.push(
+        evaluateConsequenceInfoRules(
+          row,
+          filter.consequenceInfoRules,
+          filter.consequenceRuleMode ?? 'include_matching'
+        )
+      );
     }
   }
 
@@ -823,6 +970,13 @@ export function loadLastFiltersFromStorage(): FilterState | null {
         ...(parsed.segregation ?? {}),
       },
       infoFilters: parsed.infoFilters ?? {},
+      consequenceInfoRules: Array.isArray(parsed.consequenceInfoRules)
+        ? parsed.consequenceInfoRules
+        : [],
+      consequenceRuleMode:
+        parsed.consequenceRuleMode === 'gate_by_consequence'
+          ? 'gate_by_consequence'
+          : 'include_matching',
     };
   } catch {
     return null;

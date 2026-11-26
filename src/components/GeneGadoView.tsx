@@ -15,6 +15,12 @@ import {
   parseHgncSymbolMapTsv,
 } from '../lib/gado';
 import { buildIgvSessionXml, serializeDelimitedTable, triggerTextDownload } from '../lib/export';
+import {
+  fetchPanelAppGenes,
+  PanelAppConfidenceFilter,
+  PanelAppPanelSummary,
+  searchPanelAppPanels,
+} from '../lib/panelapp';
 import { BarDatum, SimpleBarChart } from './SvgChart';
 
 interface GeneGadoViewProps {
@@ -65,6 +71,12 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
 
   // Custom gene list input
   const [customGeneInput, setCustomGeneInput] = useState('');
+  const [panelAppQuery, setPanelAppQuery] = useState('');
+  const [panelAppConfidence, setPanelAppConfidence] = useState<PanelAppConfidenceFilter>('green');
+  const [panelAppResults, setPanelAppResults] = useState<PanelAppPanelSummary[]>([]);
+  const [panelAppBusy, setPanelAppBusy] = useState(false);
+  const [panelAppError, setPanelAppError] = useState<string | null>(null);
+  const [panelAppStatus, setPanelAppStatus] = useState<string | null>(null);
   const [gadoError, setGadoError] = useState<string | null>(null);
   const [genesPage, setGenesPage] = useState(0);
   const [genesPageSize, setGenesPageSize] = useState(25);
@@ -340,6 +352,50 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
     const next = new Set(customGenes);
     tokens.forEach((t) => next.add(t));
     onChangeCustomGenes(next);
+  };
+
+  const handleSearchPanelApp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const q = panelAppQuery.trim();
+    if (!q) return;
+    setPanelAppBusy(true);
+    setPanelAppError(null);
+    setPanelAppStatus(null);
+    try {
+      const panels = await searchPanelAppPanels(q);
+      setPanelAppResults(panels);
+      if (panels.length === 0) {
+        setPanelAppStatus(`No PanelApp panels found matching "${q}".`);
+      }
+    } catch (err) {
+      setPanelAppError(`PanelApp search failed: ${(err as Error).message}`);
+      setPanelAppResults([]);
+    } finally {
+      setPanelAppBusy(false);
+    }
+  };
+
+  const handleImportPanelApp = async (panel: PanelAppPanelSummary) => {
+    setPanelAppBusy(true);
+    setPanelAppError(null);
+    setPanelAppStatus(null);
+    try {
+      const imported = await fetchPanelAppGenes(panel.id, panelAppConfidence);
+      const next = new Set(customGenes);
+      for (const rawSym of imported.genes) {
+        const mapped = hgncMap?.get(rawSym.toUpperCase())?.official ?? rawSym;
+        next.add(mapped.toUpperCase());
+      }
+      onChangeCustomGenes(next);
+      const tierLabel = panelAppConfidence === 'green' ? 'Green' : 'Green + Orange';
+      setPanelAppStatus(
+        `Imported ${imported.genes.length} ${tierLabel} genes from PanelApp "${imported.panelName}" (v${imported.version || 'latest'}).`
+      );
+    } catch (err) {
+      setPanelAppError(`Failed to import panel ${panel.id}: ${(err as Error).message}`);
+    } finally {
+      setPanelAppBusy(false);
+    }
   };
 
   const handleExportGenes = (fmt: 'csv' | 'tsv') => {
@@ -668,6 +724,114 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
             />
             Filter Variant Explorer to Custom List
           </label>
+        </div>
+
+        <hr className="divider" />
+
+        <div className="panelapp-box" data-testid="panelapp-section">
+          <h4>Import Disease Panel from Genomics England PanelApp</h4>
+          <p className="muted-small">
+            Search{' '}
+            <a
+              href="https://panelapp.genomicsengland.co.uk/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              PanelApp
+            </a>{' '}
+            by disease or phenotype and import Green (high evidence) or Green + Orange (amber) genes
+            into your Custom Gene List.
+          </p>
+          <form className="inline-controls mt-xs" onSubmit={(e) => void handleSearchPanelApp(e)}>
+            <input
+              type="text"
+              data-testid="panelapp-search-input"
+              value={panelAppQuery}
+              onChange={(e) => setPanelAppQuery(e.target.value)}
+              placeholder="Search disease/panel (e.g. epilepsy, cardiomyopathy)..."
+            />
+            <div className="radio-row" role="radiogroup" aria-label="PanelApp gene confidence">
+              <label>
+                <input
+                  type="radio"
+                  name="panelAppConfidence"
+                  data-testid="panelapp-conf-green"
+                  checked={panelAppConfidence === 'green'}
+                  onChange={() => setPanelAppConfidence('green')}
+                />
+                Green only
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="panelAppConfidence"
+                  data-testid="panelapp-conf-green-amber"
+                  checked={panelAppConfidence === 'green_amber'}
+                  onChange={() => setPanelAppConfidence('green_amber')}
+                />
+                Green + Orange
+              </label>
+            </div>
+            <button
+              type="submit"
+              className="btn-primary"
+              data-testid="panelapp-search-btn"
+              disabled={panelAppBusy || !panelAppQuery.trim()}
+            >
+              {panelAppBusy ? 'Searching...' : 'Search PanelApp'}
+            </button>
+          </form>
+
+          {panelAppError && (
+            <p className="status-banner error mt-xs" role="alert" data-testid="panelapp-error">
+              {panelAppError}
+            </p>
+          )}
+          {panelAppStatus && (
+            <p className="status-banner success mt-xs" role="status" data-testid="panelapp-status">
+              {panelAppStatus}
+            </p>
+          )}
+
+          {panelAppResults.length > 0 && (
+            <div className="table-scroll mt-xs">
+              <table className="data-table compact" data-testid="panelapp-results-table">
+                <thead>
+                  <tr>
+                    <th>Panel Name</th>
+                    <th>Version</th>
+                    <th>Disease Group</th>
+                    <th>Genes</th>
+                    <th>Import</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {panelAppResults.slice(0, 15).map((panel) => (
+                    <tr key={panel.id}>
+                      <td>
+                        <strong>{panel.name}</strong>{' '}
+                        <span className="muted-small">(#{panel.id})</span>
+                      </td>
+                      <td>{panel.version || '—'}</td>
+                      <td>{panel.diseaseGroup || '—'}</td>
+                      <td>{panel.numberOfGenes || '—'}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn-xs"
+                          data-testid={`panelapp-import-${panel.id}`}
+                          disabled={panelAppBusy}
+                          onClick={() => void handleImportPanelApp(panel)}
+                        >
+                          Import ({panelAppConfidence === 'green' ? 'Green' : 'Green+Orange'})
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
 

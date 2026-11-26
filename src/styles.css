@@ -902,3 +902,172 @@ textarea:focus-visible {
 .mb-sm {
   margin-bottom: 10px;
 }
+
+/* Pedigree diagram & legend */
+.pedigree-diagram-wrap {
+  margin-bottom: 10px;
+}
+
+.pedigree-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+  align-items: center;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #0f172a;
+  background: #ffffff;
+}
+
+.swatch-female {
+  border-radius: 50%;
+}
+
+.swatch-affected {
+  background: #1e293b;
+}
+
+/* Overview AF config bar */
+.af-config-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.inline-field-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.inline-field-compact input {
+  width: 130px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+/* Custom preset creator & Consequence-specific INFO rules */
+.preset-creator,
+.consequence-rule-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.consequence-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rule-cond-block {
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+}
+
+/* PanelApp importer */
+.panelapp-box h4 {
+  margin: 0 0 4px 0;
+  font-size: 14px;
+}
+
+/* Searchable in-app documentation */
+.docs-search-input {
+  flex: 1;
+  min-width: 260px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.docs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 14px;
+}
+
+.doc-card h3 {
+  margin: 6px 0;
+}
+
+.doc-bullets {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+
+.doc-bullets li {
+  margin-bottom: 4px;
+}
+
+.doc-code {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  overflow-x: auto;
+  font-size: 12px;
+  margin: 8px 0 0 0;
+}
+
+.status-pill-light {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Multi-select consequence picker inside Consequence-Specific INFO Rules */
+.conseq-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.conseq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: #dbeafe;
+  color: #1e3a8a;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.conseq-multi-picker {
+  max-height: 120px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.conseq-option {
+  font-size: 11px;
+}

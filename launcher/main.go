@@ -7,11 +7,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -134,9 +136,97 @@ func resolveSafeDataPath(dataDir string, reqRelPath string) (string, error) {
 	return resolvedTarget, nil
 }
 
-func newAppHandler(distFS fs.FS, dataDir string) http.Handler {
+func loadConfigFile(configPath string) ([]byte, string, error) {
+	if configPath == "" {
+		return nil, "", nil
+	}
+	absPath, err := filepath.Abs(configPath)
+	if err != nil {
+		return nil, "", err
+	}
+	data, err := os.ReadFile(absPath)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to read --config %q: %w", configPath, err)
+	}
+	var js json.RawMessage
+	if err := json.Unmarshal(data, &js); err != nil {
+		return nil, "", fmt.Errorf("invalid JSON in --config %q: %w", configPath, err)
+	}
+	return data, filepath.Base(absPath), nil
+}
+
+const panelAppBaseURL = "https://panelapp.genomicsengland.co.uk/api/v1/panels/"
+
+func isSafePanelAppSubpath(sub string) bool {
+	if strings.Contains(sub, "..") || strings.ContainsRune(sub, '\\') || strings.ContainsRune(sub, '\x00') {
+		return false
+	}
+	for _, r := range sub {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '/' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func newAppHandler(distFS fs.FS, dataDir string, configData []byte, configFileName string) http.Handler {
 	mux := http.NewServeMux()
 	fileServer := http.FileServer(http.FS(distFS))
+
+	mux.HandleFunc("/api/config", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		if len(configData) == 0 {
+			_, _ = w.Write([]byte(`{"configured":false}`))
+			return
+		}
+		resp := map[string]any{
+			"configured": true,
+			"fileName":   configFileName,
+			"config":     json.RawMessage(configData),
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+
+	mux.HandleFunc("/api/panelapp/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		sub := strings.TrimPrefix(r.URL.Path, "/api/panelapp/")
+		if !isSafePanelAppSubpath(sub) {
+			http.Error(w, "Invalid PanelApp path", http.StatusBadRequest)
+			return
+		}
+		targetURL, err := url.Parse(panelAppBaseURL + sub)
+		if err != nil {
+			http.Error(w, "Invalid PanelApp URL", http.StatusBadRequest)
+			return
+		}
+		targetURL.RawQuery = r.URL.RawQuery
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		upstreamReq, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL.String(), nil)
+		if err != nil {
+			http.Error(w, "Failed to build PanelApp request", http.StatusInternalServerError)
+			return
+		}
+		upstreamReq.Header.Set("Accept", "application/json")
+		resp, err := http.DefaultClient.Do(upstreamReq)
+		if err != nil {
+			http.Error(w, "Failed to contact PanelApp API: "+err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, io.LimitReader(resp.Body, 25<<20))
+	})
 
 	mux.HandleFunc("/api/data-files", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -244,6 +334,16 @@ func newAppHandler(distFS fs.FS, dataDir string) http.Handler {
 				return
 			}
 		}
+		if strings.HasPrefix(r.URL.Path, "/api/panelapp/") || strings.HasPrefix(rawEscaped, "/api/panelapp/") {
+			lowerRaw := strings.ToLower(rawEscaped)
+			if strings.Contains(lowerRaw, "%2e%2e") ||
+				strings.Contains(rawEscaped, "..") ||
+				strings.Contains(lowerRaw, "%5c") ||
+				strings.ContainsRune(rawEscaped, '\\') {
+				http.Error(w, "Invalid PanelApp path", http.StatusBadRequest)
+				return
+			}
+		}
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -265,6 +365,7 @@ func main() {
 	port := flag.Int("port", 0, "TCP port to bind on 127.0.0.1 (default 0 picks an ephemeral free port)")
 	noOpen := flag.Bool("no-open", false, "Do not open the web browser automatically")
 	dataDir := flag.String("data-dir", "", "Optional directory containing cohort_analysis .parquet/.enc/GADO files")
+	configPath := flag.String("config", "", "Optional path to Variant Explorer JSON session configuration file")
 	flag.Parse()
 
 	if *dataDir != "" {
@@ -272,6 +373,11 @@ func main() {
 		if err != nil || !st.IsDir() {
 			log.Fatalf("Invalid --data-dir %q: must be an existing directory", *dataDir)
 		}
+	}
+
+	configData, configFileName, err := loadConfigFile(*configPath)
+	if err != nil {
+		log.Fatalf("%v", err)
 	}
 
 	distFS, err := fs.Sub(embeddedDist, "dist")
@@ -295,7 +401,7 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Handler:           newAppHandler(distFS, *dataDir),
+		Handler:           newAppHandler(distFS, *dataDir, configData, configFileName),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

@@ -220,6 +220,84 @@ export interface DynamicInfoFilter {
   includeMissing: boolean;
 }
 
+export type ConsequenceInfoOperator = '>' | '>=' | '<' | '<=' | '==' | '!=' | 'contains';
+
+export interface ConsequenceInfoCondition {
+  id: string;
+  infoColumn: string;
+  op: ConsequenceInfoOperator;
+  value: string;
+  includeMissing: boolean;
+}
+
+export interface ConsequenceInfoRule {
+  id: string;
+  label?: string;
+  enabled: boolean;
+  consequences: string[];
+  conditionLogic?: 'AND' | 'OR';
+  conditions: ConsequenceInfoCondition[];
+}
+
+export type ConsequenceRuleMode = 'include_matching' | 'gate_by_consequence';
+
+export interface AfFieldConfig {
+  cohortAfField: string;
+  populationAfField: string;
+}
+
+export interface CustomFilterPreset {
+  id: string;
+  label: string;
+  description?: string;
+  filter: Partial<FilterState>;
+}
+
+export interface AppSessionConfig {
+  version?: string;
+  af?: Partial<AfFieldConfig>;
+  defaultPresetId?: string;
+  presets?: CustomFilterPreset[];
+  customGenes?: string[];
+  activeFilter?: Partial<FilterState>;
+}
+
+export interface AcmgGeneEntry {
+  gene: string;
+  geneMim: string;
+  disease: string;
+  disorderMim: string;
+  phenotypeCategory: string;
+  inheritance: string;
+  sfListVersion: string;
+  variantsToReport: string;
+}
+
+export interface AcmgGeneRuleGroup {
+  gene: string;
+  entries: AcmgGeneEntry[];
+  diseases: string[];
+  disorderMims: string[];
+  categories: string[];
+  inheritances: string[];
+  variantsToReportRules: string[];
+}
+
+export interface AcmgSecondaryFinding {
+  id: string;
+  familyId: string;
+  gene: string;
+  reportable: boolean;
+  reason: string;
+  matchedRule: string;
+  diseases: string[];
+  disorderMims: string[];
+  categories: string[];
+  inheritances: string[];
+  carrierSummary: string;
+  variants: VariantRow[];
+}
+
 export interface FilterState {
   familyId: string; // 'ALL' or specific family_id
   searchText: string;
@@ -253,6 +331,8 @@ export interface FilterState {
   customBedOnly: boolean;
   segregation: SegregationConfig;
   infoFilters: Record<string, DynamicInfoFilter>;
+  consequenceInfoRules: ConsequenceInfoRule[];
+  consequenceRuleMode: ConsequenceRuleMode;
   logicMode: 'AND' | 'OR';
 }
 

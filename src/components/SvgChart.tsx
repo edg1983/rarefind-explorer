@@ -14,6 +14,7 @@ interface SimpleBarChartProps {
   height?: number;
   barColor?: string;
   secondaryColor?: string;
+  grouped?: boolean;
   primaryLegend?: string;
   secondaryLegend?: string;
   exportFileName?: string;
@@ -27,6 +28,7 @@ export const SimpleBarChart: React.FC<SimpleBarChartProps> = memo(({
   height = 220,
   barColor = '#1d4ed8',
   secondaryColor = '#cbd5e1',
+  grouped = false,
   primaryLegend,
   secondaryLegend,
   exportFileName,
@@ -35,19 +37,23 @@ export const SimpleBarChart: React.FC<SimpleBarChartProps> = memo(({
   const width = 520;
   const padLeft = 48;
   const padRight = 18;
-  const padTop = 20;
+  const padTop = 24;
   const padBottom = 56;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
   let maxVal = 1;
   for (let i = 0; i < data.length; i++) {
-    const total = data[i].value + (data[i].secondaryValue ?? 0);
-    if (total > maxVal) maxVal = total;
+    const candidate = grouped
+      ? Math.max(data[i].value, data[i].secondaryValue ?? 0)
+      : data[i].value + (data[i].secondaryValue ?? 0);
+    if (candidate > maxVal) maxVal = candidate;
   }
 
   const slotW = data.length > 0 ? plotW / data.length : plotW;
-  const barW = Math.max(10, Math.min(44, slotW * 0.65));
+  const barW = grouped
+    ? Math.max(8, Math.min(26, slotW * 0.34))
+    : Math.max(10, Math.min(44, slotW * 0.65));
 
   return (
     <div className="chart-card">
@@ -104,12 +110,66 @@ export const SimpleBarChart: React.FC<SimpleBarChartProps> = memo(({
 
           {data.map((d, idx) => {
             const cx = padLeft + idx * slotW + slotW / 2;
+            const shortLabel = d.label.length > 16 ? `${d.label.slice(0, 14)}..` : d.label;
+
+            if (grouped) {
+              const gap = 3;
+              const x1 = cx - barW - gap / 2;
+              const x2 = cx + gap / 2;
+              const h1 = (d.value / maxVal) * plotH;
+              const v2 = d.secondaryValue ?? 0;
+              const h2 = (v2 / maxVal) * plotH;
+              const y1 = padTop + plotH - h1;
+              const y2 = padTop + plotH - h2;
+              return (
+                <g key={d.label}>
+                  <rect
+                    x={x1}
+                    y={y1}
+                    width={barW}
+                    height={Math.max(h1, d.value > 0 ? 2 : 0)}
+                    fill={d.color ?? barColor}
+                    rx={2}
+                  >
+                    <title>{`${d.label} (${primaryLegend ?? 'Primary'}): ${d.value}`}</title>
+                  </rect>
+                  <text x={x1 + barW / 2} y={y1 - 4} textAnchor="middle" fontSize="9" fill="#0f172a">
+                    {d.value}
+                  </text>
+                  <rect
+                    x={x2}
+                    y={y2}
+                    width={barW}
+                    height={Math.max(h2, v2 > 0 ? 2 : 0)}
+                    fill={secondaryColor}
+                    rx={2}
+                  >
+                    <title>{`${d.label} (${secondaryLegend ?? 'Secondary'}): ${v2}`}</title>
+                  </rect>
+                  <text x={x2 + barW / 2} y={y2 - 4} textAnchor="middle" fontSize="9" fill="#0f172a">
+                    {v2}
+                  </text>
+                  <text
+                    x={cx}
+                    y={padTop + plotH + 14}
+                    textAnchor="middle"
+                    fontSize="10"
+                    fill="#334155"
+                    transform={
+                      data.length > 5 ? `rotate(-25 ${cx} ${padTop + plotH + 14})` : undefined
+                    }
+                  >
+                    {shortLabel}
+                  </text>
+                </g>
+              );
+            }
+
             const x = cx - barW / 2;
             const h1 = (d.value / maxVal) * plotH;
             const h2 = ((d.secondaryValue ?? 0) / maxVal) * plotH;
             const y1 = padTop + plotH - h1;
             const y2 = y1 - h2;
-            const shortLabel = d.label.length > 14 ? `${d.label.slice(0, 12)}..` : d.label;
 
             return (
               <g key={d.label}>

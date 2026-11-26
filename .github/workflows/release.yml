@@ -1,0 +1,93 @@
+name: Build and Publish Release Binaries
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build macOS, Linux, and Windows release binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: false
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Audit dependency licenses
+        run: npm run audit:licenses
+
+      - name: Typecheck and run frontend unit tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build web bundle and cross-platform standalone binaries
+        run: bash scripts/build_release.sh
+
+      - name: Run Go launcher tests
+        working-directory: launcher
+        run: go test -count=1 -v ./...
+
+      - name: Package web bundle and generate SHA-256 checksums
+        run: |
+          tar -czf release/variant_explorer-web-dist.tar.gz -C dist .
+          (
+            cd release
+            sha256sum \
+              variant_explorer-darwin-amd64 \
+              variant_explorer-darwin-arm64 \
+              variant_explorer-linux-amd64 \
+              variant_explorer-windows-amd64.exe \
+              variant_explorer-web-dist.tar.gz \
+              > SHA256SUMS.txt
+          )
+          ls -lh release/
+          cat release/SHA256SUMS.txt
+
+      - name: Upload assets to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            release/variant_explorer-darwin-amd64 \
+            release/variant_explorer-darwin-arm64 \
+            release/variant_explorer-linux-amd64 \
+            release/variant_explorer-windows-amd64.exe \
+            release/variant_explorer-web-dist.tar.gz \
+            release/SHA256SUMS.txt \
+            --clobber
+
+      - name: Upload workflow artifacts (manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: variant_explorer-release-artifacts
+          path: |
+            release/variant_explorer-darwin-amd64
+            release/variant_explorer-darwin-arm64
+            release/variant_explorer-linux-amd64
+            release/variant_explorer-windows-amd64.exe
+            release/variant_explorer-web-dist.tar.gz
+            release/SHA256SUMS.txt

@@ -1,0 +1,32 @@
+site_name: Variant Explorer
+site_description: Client-side rare-disease genomic variant explorer for cohort_analysis outputs
+repo_name: Variant Explorer
+theme:
+  name: material
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: blue
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+  - pymdownx.highlight
+
+nav:
+  - Home: index.md
+  - Getting Started & Overview: getting-started.md
+  - Filtering Logic & Consequence Rules: filtering-logic.md
+  - Session Configuration & Presets: configuration-presets.md
+  - Genes, GADO & PanelApp: genes-gado-panelapp.md
+  - ClinVar P/LP & ACMG Secondary Findings: clinvar-acmg.md
+  - Combinations, ROH & Exports: combinations-roh-export.md

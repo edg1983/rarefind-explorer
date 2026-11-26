@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AfFieldConfig,
   BedInterval,
+  CustomFilterPreset,
   FilterState,
   GadoTableData,
   InfoColumnMeta,
@@ -12,9 +14,22 @@ import {
   VariantRow,
 } from './types/variant';
 import {
+  loadAfConfigFromStorage,
+  loadCustomPresetsFromStorage,
+  mergeFilterState,
+  ParsedSessionConfig,
+  parseSessionConfigJson,
+  parseSessionConfigObject,
+  saveAfConfigToStorage,
+  saveCustomPresetsToStorage,
+  serializeSessionConfigJson,
+} from './lib/appConfig';
+import { triggerTextDownload } from './lib/export';
+import {
   buildRohIntervalMap,
   computeFilterFunnel,
   createDefaultFilterState,
+  FILTER_PRESETS,
   filterVariants,
   loadLastFiltersFromStorage,
   saveLastFiltersToStorage,
@@ -32,10 +47,10 @@ import { VariantTable } from './components/VariantTable';
 import { CombinationExplorer } from './components/CombinationExplorer';
 import { RohView } from './components/RohView';
 import { FilterExplorerView } from './components/FilterExplorerView';
-import { PedigreeView } from './components/PedigreeView';
 import { GeneGadoView } from './components/GeneGadoView';
 import { ClinvarView } from './components/ClinvarView';
 import { SavedVariantsView } from './components/SavedVariantsView';
+import { DocsView } from './components/DocsView';
 
 type TabId =
   | 'overview'
@@ -43,10 +58,10 @@ type TabId =
   | 'combinations'
   | 'roh'
   | 'funnel'
-  | 'pedigree'
   | 'genes'
   | 'clinvar'
-  | 'saved';
+  | 'saved'
+  | 'docs';
 
 const SAVED_VARIANTS_STORAGE_KEY = 'variant_explorer_saved_variants_v1';
 
@@ -56,16 +71,22 @@ const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'combinations', label: 'Combinations & Comp-Het' },
   { id: 'roh', label: 'ROH & Regions' },
   { id: 'funnel', label: 'Filter Explorer' },
-  { id: 'pedigree', label: 'Pedigree & Samples' },
   { id: 'genes', label: 'Genes & GADO' },
   { id: 'clinvar', label: 'ClinVar P/LP' },
   { id: 'saved', label: 'Saved Variants' },
+  { id: 'docs', label: 'Docs' },
 ];
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [loadedFiles, setLoadedFiles] = useState<LoadedParquetFile[]>([]);
   const [filter, setFilter] = useState<FilterState>(createDefaultFilterState);
+  const [afConfig, setAfConfig] = useState<AfFieldConfig>(() => loadAfConfigFromStorage());
+  const [customPresets, setCustomPresets] = useState<CustomFilterPreset[]>(() =>
+    loadCustomPresetsFromStorage()
+  );
+  const [sessionConfigLabel, setSessionConfigLabel] = useState<string | null>(null);
+  const [sessionConfigError, setSessionConfigError] = useState<string | null>(null);
   const [rohParams, setRohParams] = useState<RohParams>(DEFAULT_ROH_PARAMS);
   const [uploadedRohBed, setUploadedRohBed] = useState<BedInterval[]>([]);
   const [customBedIntervals, setCustomBedIntervals] = useState<BedInterval[]>([]);
@@ -89,6 +110,108 @@ export const App: React.FC = () => {
       // ignore storage errors
     }
   }, [savedVariants]);
+
+  const applyParsedSessionConfig = (parsed: ParsedSessionConfig, sourceLabel: string) => {
+    setAfConfig(parsed.af);
+    saveAfConfigToStorage(parsed.af);
+
+    let mergedPresets = customPresets;
+    if (parsed.presets.length > 0) {
+      const map = new Map<string, CustomFilterPreset>();
+      for (const p of customPresets) map.set(p.id, p);
+      for (const p of parsed.presets) map.set(p.id, p);
+      mergedPresets = [...map.values()];
+      setCustomPresets(mergedPresets);
+      saveCustomPresetsToStorage(mergedPresets);
+    }
+
+    if (parsed.customGenes && parsed.customGenes.length > 0) {
+      setCustomGenes(new Set(parsed.customGenes));
+    }
+
+    if (parsed.activeFilter) {
+      setFilter((prev) => ({
+        ...mergeFilterState(parsed.activeFilter!),
+        familyId: parsed.activeFilter?.familyId ?? prev.familyId,
+      }));
+    } else if (parsed.defaultPresetId) {
+      const builtIn = FILTER_PRESETS.find((p) => p.id === parsed.defaultPresetId);
+      const custom = mergedPresets.find((p) => p.id === parsed.defaultPresetId);
+      if (builtIn) {
+        setFilter((prev) => builtIn.apply(prev));
+      } else if (custom) {
+        setFilter((prev) => ({
+          ...mergeFilterState(custom.filter),
+          familyId: prev.familyId,
+        }));
+      }
+    }
+
+    setSessionConfigLabel(
+      `${sourceLabel} (AF: ${parsed.af.cohortAfField} vs ${parsed.af.populationAfField}${
+        parsed.presets.length > 0 ? ` · ${parsed.presets.length} preset(s)` : ''
+      })`
+    );
+    setSessionConfigError(null);
+  };
+
+  // Auto-load CLI --config from standalone Go launcher (/api/config) if present
+  useEffect(() => {
+    fetch('/api/config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (payload && payload.configured && payload.config) {
+          const parsed = parseSessionConfigObject(payload.config);
+          applyParsedSessionConfig(parsed, String(payload.fileName ?? 'CLI --config'));
+        }
+      })
+      .catch(() => {
+        // Not running behind standalone launcher or no --config passed
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleLoadSessionConfigFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = parseSessionConfigJson(text);
+      applyParsedSessionConfig(parsed, file.name);
+    } catch (err) {
+      setSessionConfigError(`Invalid session config JSON (${file.name}): ${(err as Error).message}`);
+    }
+  };
+
+  const handleExportSessionConfig = () => {
+    const json = serializeSessionConfigJson({
+      af: afConfig,
+      presets: customPresets,
+      customGenes,
+      activeFilter: filter,
+    });
+    triggerTextDownload(json, 'variant_explorer_config.json', 'application/json');
+  };
+
+  const updateAfConfig = (next: AfFieldConfig) => {
+    setAfConfig(next);
+    saveAfConfigToStorage(next);
+  };
+
+  const handleSaveCustomPreset = (preset: CustomFilterPreset) => {
+    setCustomPresets((prev) => {
+      const idx = prev.findIndex((p) => p.id === preset.id);
+      const next = idx >= 0 ? prev.map((p, i) => (i === idx ? preset : p)) : [...prev, preset];
+      saveCustomPresetsToStorage(next);
+      return next;
+    });
+  };
+
+  const handleDeleteCustomPreset = (id: string) => {
+    setCustomPresets((prev) => {
+      const next = prev.filter((p) => p.id !== id);
+      saveCustomPresetsToStorage(next);
+      return next;
+    });
+  };
 
   const updateFilter = (next: FilterState) => {
     setFilter(next);
@@ -130,6 +253,19 @@ export const App: React.FC = () => {
     [clinvarFiles]
   );
 
+  const availableConsequences = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of allCandidateRows) {
+      if (!r.consequence) continue;
+      r.consequence
+        .split(/[&,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .forEach((t) => set.add(t));
+    }
+    return [...set].sort();
+  }, [allCandidateRows]);
+
   const pedigreeByFamily = useMemo(() => {
     const map = new Map<string, PedSample[]>();
     for (const f of loadedFiles) {
@@ -146,15 +282,6 @@ export const App: React.FC = () => {
     }
     return [...pedigreeByFamily.values()].flat();
   }, [pedigreeByFamily, filter.familyId]);
-
-  const activeSamples = useMemo(() => {
-    const relevant = loadedFiles.filter(
-      (f) => filter.familyId === 'ALL' || f.metadata.family_id === filter.familyId
-    );
-    const set = new Set<string>();
-    relevant.forEach((f) => f.metadata.samples.forEach((s) => set.add(s)));
-    return [...set];
-  }, [loadedFiles, filter.familyId]);
 
   const allInfoColumns: InfoColumnMeta[] = useMemo(() => {
     const map = new Map<string, InfoColumnMeta>();
@@ -295,7 +422,7 @@ export const App: React.FC = () => {
         <div className="header-brand">
           <h1>Variant Explorer</h1>
           <span className="subtitle">
-            Client-Side Rare-Disease Genomics · Parquet + CVARENC1 + Regulatory Provenance + GADO
+            Client-Side Rare-Disease Genomics · Parquet + CVARENC1 + Regulatory Provenance + GADO + ACMG
           </span>
         </div>
         <div className="header-status">
@@ -338,6 +465,10 @@ export const App: React.FC = () => {
             setLoadedFiles([]);
             setSelectedGene(null);
           }}
+          sessionConfigLabel={sessionConfigLabel}
+          sessionConfigError={sessionConfigError}
+          onLoadSessionConfigFile={handleLoadSessionConfigFile}
+          onExportSessionConfig={handleExportSessionConfig}
         />
 
         <nav className="tab-bar" role="tablist" aria-label="Explorer Views">
@@ -374,6 +505,9 @@ export const App: React.FC = () => {
               pedigree={activePedigree}
               rohRegions={computedRohRegions}
               gadoData={gadoData}
+              infoColumns={allInfoColumns}
+              afConfig={afConfig}
+              onChangeAfConfig={updateAfConfig}
             />
           )}
 
@@ -388,6 +522,10 @@ export const App: React.FC = () => {
                 pedigree={activePedigree}
                 customGeneCount={customGenes.size}
                 hasGado={Boolean(gadoData)}
+                customPresets={customPresets}
+                onSaveCustomPreset={handleSaveCustomPreset}
+                onDeleteCustomPreset={handleDeleteCustomPreset}
+                availableConsequences={availableConsequences}
                 onRestoreLastFilters={() => {
                   const last = loadLastFiltersFromStorage();
                   if (last) setFilter(last);
@@ -441,14 +579,6 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'pedigree' && (
-            <PedigreeView
-              pedigree={activePedigree}
-              samples={activeSamples}
-              filteredRows={filteredCandidateRows}
-            />
-          )}
-
           {activeTab === 'genes' && (
             <GeneGadoView
               knownFamilyIds={familyIds}
@@ -467,7 +597,11 @@ export const App: React.FC = () => {
           )}
 
           {activeTab === 'clinvar' && (
-            <ClinvarView clinvarRows={allClinvarRows} activeFamilyId={filter.familyId} />
+            <ClinvarView
+              clinvarRows={allClinvarRows}
+              activeFamilyId={filter.familyId}
+              pedigreeByFamily={pedigreeByFamily}
+            />
           )}
 
           {activeTab === 'saved' && (
@@ -494,6 +628,8 @@ export const App: React.FC = () => {
               }
             />
           )}
+
+          {activeTab === 'docs' && <DocsView />}
         </div>
       </main>
     </div>

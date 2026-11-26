@@ -1,18 +1,94 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { VariantRow } from '../types/variant';
+import { PedSample, VariantRow } from '../types/variant';
+import {
+  evaluateAcmgSecondaryFindings,
+  getDefaultAcmgTable,
+  parseAcmgTableTsv,
+  ParsedAcmgTable,
+} from '../lib/acmg';
 import { formatGenotypesSummary } from '../lib/genotypes';
-import { serializeVariantsTable, triggerTextDownload } from '../lib/export';
+import {
+  serializeDelimitedTable,
+  serializeVariantsTable,
+  triggerTextDownload,
+} from '../lib/export';
 
 interface ClinvarViewProps {
   clinvarRows: VariantRow[];
   activeFamilyId: string;
+  pedigreeByFamily?: Map<string, PedSample[]>;
 }
 
-export const ClinvarView: React.FC<ClinvarViewProps> = ({ clinvarRows, activeFamilyId }) => {
+export const ClinvarView: React.FC<ClinvarViewProps> = ({
+  clinvarRows,
+  activeFamilyId,
+  pedigreeByFamily = new Map(),
+}) => {
   const [filterMode, setFilterMode] = useState<'all' | 'rescued' | 'passed'>('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
+  const [acmgTable, setAcmgTable] = useState<ParsedAcmgTable>(() => getDefaultAcmgTable());
+  const [acmgError, setAcmgError] = useState<string | null>(null);
+  const [isCustomAcmg, setIsCustomAcmg] = useState(false);
+
+  const acmgEvaluation = useMemo(
+    () => evaluateAcmgSecondaryFindings(clinvarRows, acmgTable, pedigreeByFamily, activeFamilyId),
+    [clinvarRows, acmgTable, pedigreeByFamily, activeFamilyId]
+  );
+
+  const handleUploadCustomAcmg = async (file: File | undefined) => {
+    if (!file) return;
+    setAcmgError(null);
+    const text = await file.text();
+    const parsed = parseAcmgTableTsv(text, file.name);
+    if (parsed.entries.length === 0) {
+      setAcmgError(
+        parsed.warnings.join(' | ') || 'Could not parse any ACMG genes from uploaded file.'
+      );
+      return;
+    }
+    setAcmgTable(parsed);
+    setIsCustomAcmg(true);
+  };
+
+  const handleResetAcmg = () => {
+    setAcmgTable(getDefaultAcmgTable());
+    setIsCustomAcmg(false);
+    setAcmgError(null);
+  };
+
+  const handleExportAcmg = (fmt: 'csv' | 'tsv') => {
+    const headers = [
+      'family_id',
+      'gene',
+      'diseases',
+      'disorder_mim',
+      'category',
+      'inheritance',
+      'variants_to_report_rule',
+      'carrier_summary',
+      'reason',
+      'variant_ids',
+    ];
+    const rows = acmgEvaluation.actionable.map((f) => [
+      f.familyId,
+      f.gene,
+      f.diseases.join('; '),
+      f.disorderMims.join('; '),
+      f.categories.join('; '),
+      f.inheritances.join('/'),
+      f.matchedRule,
+      f.carrierSummary,
+      f.reason,
+      f.variants.map((v) => v.variant_id).join(','),
+    ]);
+    triggerTextDownload(
+      serializeDelimitedTable(headers, rows, fmt),
+      `acmg_secondary_findings.${fmt}`,
+      fmt === 'csv' ? 'text/csv' : 'text/tab-separated-values'
+    );
+  };
 
   const scoped = useMemo(() => {
     return clinvarRows.filter((r) => {
@@ -51,6 +127,156 @@ export const ClinvarView: React.FC<ClinvarViewProps> = ({ clinvarRows, activeFam
 
   return (
     <div className="tab-view" role="region" aria-label="ClinVar Pathogenic and Likely Pathogenic Variants">
+      <div className="panel-card" data-testid="acmg-section">
+        <div className="toolbar-row">
+          <div>
+            <h2>
+              ACMG Actionable Secondary Findings ({acmgEvaluation.actionable.length})
+            </h2>
+            <p className="muted-text">
+              Evaluated independently against{' '}
+              <strong data-testid="acmg-source-label">{acmgTable.sourceName}</strong> (
+              {acmgTable.byGene.size} actionable genes / {acmgTable.entries.length} gene-disease
+              entries) using each gene&apos;s <code>Variants to report</code> threshold.
+            </p>
+          </div>
+          <div className="btn-row-tight">
+            <label className="btn-secondary file-btn">
+              Override ACMG TSV
+              <input
+                type="file"
+                data-testid="acmg-upload-input"
+                accept=".tsv,.txt"
+                onChange={(e) => {
+                  void handleUploadCustomAcmg(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {isCustomAcmg && (
+              <button
+                type="button"
+                className="btn-ghost"
+                data-testid="acmg-reset-btn"
+                onClick={handleResetAcmg}
+              >
+                Reset to ACMG v3.3
+              </button>
+            )}
+            {acmgEvaluation.actionable.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => handleExportAcmg('csv')}
+                >
+                  Export ACMG CSV
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => handleExportAcmg('tsv')}
+                >
+                  Export ACMG TSV
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {acmgError && (
+          <p className="status-banner error mb-sm" role="alert" data-testid="acmg-error">
+            {acmgError}
+          </p>
+        )}
+
+        {acmgEvaluation.actionable.length === 0 ? (
+          <p className="empty-box" data-testid="acmg-empty-state">
+            No ACMG actionable secondary findings meeting reporting criteria in the loaded ClinVar
+            P/LP variants.
+          </p>
+        ) : (
+          <div className="table-scroll">
+            <table className="data-table" data-testid="acmg-findings-table">
+              <thead>
+                <tr>
+                  <th>Family</th>
+                  <th>Gene</th>
+                  <th>Disease / Phenotype</th>
+                  <th>Category</th>
+                  <th>Inh.</th>
+                  <th>Variants to Report Rule</th>
+                  <th>Carrier Status &amp; Reason</th>
+                  <th>Matching Variants</th>
+                </tr>
+              </thead>
+              <tbody>
+                {acmgEvaluation.actionable.map((f) => (
+                  <tr key={f.id}>
+                    <td>{f.familyId}</td>
+                    <td>
+                      <strong>{f.gene}</strong>{' '}
+                      <span className="badge badge-rescued" data-testid="acmg-actionable-badge">
+                        ACMG Actionable
+                      </span>
+                    </td>
+                    <td>
+                      {f.diseases.join('; ') || '—'}
+                      {f.disorderMims.length > 0 && (
+                        <div className="muted-small">MIM: {f.disorderMims.join(', ')}</div>
+                      )}
+                    </td>
+                    <td>{f.categories.join(', ') || '—'}</td>
+                    <td>{f.inheritances.join('/') || '—'}</td>
+                    <td>{f.matchedRule}</td>
+                    <td>
+                      <div>{f.carrierSummary}</div>
+                      <div className="muted-small">{f.reason}</div>
+                    </td>
+                    <td className="mono-small">
+                      {f.variants.map((v) => `${v.variant_id} (${v.clinvar_sig ?? 'P/LP'})`).join('; ')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {acmgEvaluation.nonReportableCarriers.length > 0 && (
+          <details className="mt-sm" data-testid="acmg-nonreportable-details">
+            <summary className="group-label">
+              ACMG Gene Variants Not Meeting Secondary Finding Threshold (
+              {acmgEvaluation.nonReportableCarriers.length})
+            </summary>
+            <div className="table-scroll mt-xs">
+              <table className="data-table compact">
+                <thead>
+                  <tr>
+                    <th>Family</th>
+                    <th>Gene</th>
+                    <th>Rule</th>
+                    <th>Why Not Reported</th>
+                    <th>Carriers</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {acmgEvaluation.nonReportableCarriers.map((f) => (
+                    <tr key={f.id}>
+                      <td>{f.familyId}</td>
+                      <td><strong>{f.gene}</strong></td>
+                      <td>{f.matchedRule}</td>
+                      <td>{f.reason}</td>
+                      <td>{f.carrierSummary}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
+      </div>
+
       <div className="panel-card">
         <div className="toolbar-row">
           <div>

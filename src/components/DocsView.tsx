@@ -64,7 +64,7 @@ const DOC_SECTIONS: DocSection[] = [
       '          },\n' +
       '          {\n' +
       '            "id": "r2", "enabled": true,\n' +
-      '            "consequences": ["GREENDB-enhancer", "GREENDB-promoter"],\n' +
+      '            "consequences": ["greendb_enhancer", "greendb_promoter"],\n' +
       '            "conditionLogic": "AND",\n' +
       '            "conditions": [\n' +
       '              { "id": "c3", "infoColumn": "greendb_level", "op": ">=", "value": "3", "includeMissing": false }\n' +
@@ -98,7 +98,8 @@ const DOC_SECTIONS: DocSection[] = [
     keywords: ['filter', 'inheritance', 'dominant', 'recessive', 'denovo', 'compound_het', 'provenance', 'closest', 'controlled', 'gq', 'segregation'],
     bullets: [
       'Inheritance Models support ANY (at least one selected), ALL (must have all selected), and EXACT matching across dominant, recessive, denovo, and compound_het.',
-      'Link Provenance separates coding links from regulatory closest-gene (is_closest_gene) and controlled-gene (is_controlled_gene) links.',
+      'Link Provenance classifies variants biologically into Coding (CDS & splice sites) ⊂ Exonic (Coding + UTRs & ncRNA exons) ⊂ Genic (Exonic + intronic), plus Flanking (upstream/downstream) and Regulatory closest-gene (is_closest_gene) / controlled-gene (is_controlled_gene) links.',
+      'Drag & Drop Consequence Grouping: open "Customize Consequence Grouping" in Variant Explorer to reassign SO consequences across Coding, Exonic, Genic, Flanking, or Unassigned groups in real time (saved in localStorage and Session Config JSON).',
       'SVs can be exempted from proband GQ thresholds because many SV callers omit FORMAT/GQ.',
       'Segregation supports carrier-count rules (e.g. perfect_recessive, perfect_dominant, dnm_highconf) and per-sample genotype matrices (0/0, 0/1, 1/1).',
     ],
@@ -108,10 +109,10 @@ const DOC_SECTIONS: DocSection[] = [
     category: 'Filtering',
     title: 'Consequence-Specific INFO Filter Rules & GREEN-DB Consequences',
     summary:
-      'Select multiple consequences per rule (including GREENDB-<std_type> regulatory consequences) and evaluate multiple INFO conditions with AND or OR logic.',
-    keywords: ['consequence', 'info', 'cadd', 'spliceai', 'missense', 'splice_region', 'rule', 'revel', 'or', 'and', 'greendb', 'enhancer', 'promoter', 'regulatory'],
+      'Select multiple consequences per rule (including greendb_<std_type> regulatory consequences) and evaluate multiple INFO conditions with AND or OR logic.',
+    keywords: ['consequence', 'info', 'cadd', 'spliceai', 'missense', 'splice_region', 'rule', 'revel', 'or', 'and', 'greendb', 'enhancer', 'promoter', 'regulatory', 'grouping', 'drag'],
     bullets: [
-      'Multi-select consequences: check multiple SO consequences and/or GREEN-DB regulatory consequences (e.g. GREENDB-enhancer, GREENDB-promoter, GREENDB-bivalent, derived from GRCh38_GREEN-DB.bed.gz std_type) on each rule.',
+      'Multi-select consequences: check multiple SO consequences and/or GREEN-DB regulatory consequences (e.g. greendb_enhancer, greendb_promoter, greendb_bivalent, aligned with GREEN-VARAN v3 CSQ and GRCh38_GREEN-DB.bed.gz std_type) on each rule.',
       'Within-rule AND / OR logic: choose "ALL conditions must match (AND)" or "ANY condition can match (OR)" when evaluating multiple INFO conditions for the same consequence group (e.g. missense with CADD > 20 OR REVEL >= 0.7).',
       'Across rules: Union / OR mode keeps variants matching ANY enabled rule; Gate mode enforces thresholds on matching consequences while keeping unmentioned consequences untouched.',
       'All Consequence-Specific INFO Rules (including multi-consequence selections and conditionLogic) are saved in Custom Presets and Session Config JSON files.',

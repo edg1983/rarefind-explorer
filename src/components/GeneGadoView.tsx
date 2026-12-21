@@ -221,6 +221,8 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
         variantIds: Set<string>;
         models: Set<string>;
         hasCoding: boolean;
+        hasExonic: boolean;
+        hasGenic: boolean;
         hasClosest: boolean;
         hasControlled: boolean;
         maxImpact: string | null;
@@ -245,6 +247,8 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
           variantIds: new Set<string>(),
           models: new Set<string>(),
           hasCoding: false,
+          hasExonic: false,
+          hasGenic: false,
           hasClosest: false,
           hasControlled: false,
           maxImpact: null,
@@ -256,7 +260,9 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
       }
       entry.variantIds.add(r.variant_id);
       r.modelsList.forEach((m) => entry!.models.add(m));
-      if (r.link_source.startsWith('coding')) entry.hasCoding = true;
+      if (r.link_source === 'coding' || r.link_source.startsWith('coding+')) entry.hasCoding = true;
+      if (r.link_source === 'exonic' || r.link_source.startsWith('exonic+')) entry.hasExonic = true;
+      if (r.link_source === 'genic' || r.link_source.startsWith('genic+')) entry.hasGenic = true;
       if (r.is_closest_gene) entry.hasClosest = true;
       if (r.is_controlled_gene) entry.hasControlled = true;
       if (
@@ -892,6 +898,8 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
                       <td>{[...g.models].join(', ')}</td>
                       <td>
                         {g.hasCoding && <span className="badge badge-coding">Coding</span>}{' '}
+                        {g.hasExonic && <span className="badge badge-exonic">Exonic</span>}{' '}
+                        {g.hasGenic && <span className="badge badge-genic">Genic</span>}{' '}
                         {g.hasClosest && <span className="badge badge-closest">Closest</span>}{' '}
                         {g.hasControlled && (
                           <span className="badge badge-controlled">Controlled</span>

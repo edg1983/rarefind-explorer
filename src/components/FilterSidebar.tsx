@@ -34,6 +34,7 @@ interface FilterSidebarProps {
   onSaveCustomPreset?: (preset: CustomFilterPreset) => void;
   onDeleteCustomPreset?: (id: string) => void;
   availableConsequences?: string[];
+  onOpenGroupingEditor?: () => void;
 }
 
 const MODELS: InheritanceModel[] = ['dominant', 'recessive', 'denovo', 'compound_het'];
@@ -55,11 +56,11 @@ const DEFAULT_CONSEQUENCES = [
   '3_prime_UTR_variant',
   'upstream_gene_variant',
   'downstream_gene_variant',
-  'GREENDB-enhancer',
-  'GREENDB-promoter',
-  'GREENDB-bivalent',
-  'GREENDB-silencer',
-  'GREENDB-insulator',
+  'greendb_enhancer',
+  'greendb_promoter',
+  'greendb_bivalent',
+  'greendb_silencer',
+  'greendb_insulator',
 ];
 const CONSEQUENCE_OPS: ConsequenceInfoOperator[] = ['>', '>=', '<', '<=', '==', '!=', 'contains'];
 
@@ -77,6 +78,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   onSaveCustomPreset,
   onDeleteCustomPreset,
   availableConsequences = [],
+  onOpenGroupingEditor,
 }) => {
   const [selectedPreset, setSelectedPreset] = useState('default');
   const [jsonError, setJsonError] = useState<string | null>(null);
@@ -452,7 +454,19 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
       </div>
 
       <div className="filter-group">
-        <label htmlFor="provenance-mode-select">Link Provenance (Closest vs Controlled)</label>
+        <div className="group-header-row">
+          <label htmlFor="provenance-mode-select">Link Provenance &amp; Gene Region</label>
+          {onOpenGroupingEditor && (
+            <button
+              type="button"
+              className="btn-xs"
+              data-testid="sidebar-open-grouping-btn"
+              onClick={onOpenGroupingEditor}
+            >
+              Adjust Groups
+            </button>
+          )}
+        </div>
         <select
           id="provenance-mode-select"
           data-testid="provenance-mode-select"
@@ -461,8 +475,10 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
             onChange({ ...filter, provenanceMode: e.target.value as ProvenanceMode })
           }
         >
-          <option value="all">All Links (Coding + Regulatory + Non-genic)</option>
-          <option value="coding">Coding Links</option>
+          <option value="all">All Links (Coding + Exonic + Genic + Regulatory + Flanking)</option>
+          <option value="coding">Coding Only (CDS &amp; Splice)</option>
+          <option value="exonic">Exonic (Coding + UTR / ncRNA Exons)</option>
+          <option value="genic">Genic (Exonic + Intronic)</option>
           <option value="regulatory_any">Any Regulatory Link</option>
           <option value="regulatory_closest">Closest Gene Only (is_closest_gene)</option>
           <option value="regulatory_controlled">Controlled Gene Only (is_controlled_gene)</option>

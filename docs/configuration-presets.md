@@ -47,7 +47,7 @@ Variant Explorer supports reusable **Custom Variant Filtering Presets** and a po
           {
             "id": "rule_regulatory",
             "enabled": true,
-            "consequences": ["GREENDB-enhancer", "GREENDB-promoter"],
+            "consequences": ["greendb_enhancer", "greendb_promoter"],
             "conditionLogic": "AND",
             "conditions": [
               { "id": "c2", "infoColumn": "greendb_level", "op": ">=", "value": "3", "includeMissing": false }
@@ -78,6 +78,7 @@ Variant Explorer supports reusable **Custom Variant Filtering Presets** and a po
 | `af.populationAfField` | INFO field name for Population AF in Overview AF plots (default: `"gnomad_af"`). |
 | `presets` | Array of custom `CustomFilterPreset` objects (`id`, `label`, optional `description`, and partial `filter`). |
 | `defaultPresetId` | Optional ID of a built-in or custom preset to apply automatically when the config loads. |
+| `consequenceGrouping` | Optional custom `{ coding, exonic, genic, flanking }` SO consequence mapping overriding the default biological grouping. |
 | `activeFilter` | Optional partial `FilterState` applied immediately on load (overrides `defaultPresetId` if both are present). |
 | `customGenes` | Optional array of HGNC gene symbols loaded into the Custom Gene List. |
 

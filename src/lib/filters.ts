@@ -256,13 +256,21 @@ export function evaluateProvenance(row: VariantRow, filter: FilterState): boolea
   if (filter.linkSources.length > 0 && !filter.linkSources.includes(row.link_source)) {
     return false;
   }
+  const ls = row.link_source;
+  const isCoding = ls === 'coding' || ls.startsWith('coding+');
+  const isExonic = isCoding || ls === 'exonic' || ls.startsWith('exonic+');
+  const isGenic = isExonic || ls === 'genic' || ls.startsWith('genic+');
   switch (filter.provenanceMode) {
     case 'all':
       return true;
     case 'coding':
-      return row.link_source === 'coding' || row.link_source.startsWith('coding+');
+      return isCoding;
+    case 'exonic':
+      return isExonic;
+    case 'genic':
+      return isGenic;
     case 'regulatory_any':
-      return row.is_closest_gene || row.is_controlled_gene || row.link_source.includes('regulatory');
+      return row.is_closest_gene || row.is_controlled_gene || ls.includes('regulatory');
     case 'regulatory_closest':
       return row.is_closest_gene;
     case 'regulatory_controlled':
@@ -858,7 +866,15 @@ export function resolveRohForFamily(
 
 function classifyFunnelCategory(row: VariantRow): 'coding' | 'regulatory' | 'structural' {
   if (row.source_type === 'sv') return 'structural';
-  if (row.link_source.includes('regulatory') && !row.link_source.startsWith('coding')) {
+  const ls = row.link_source;
+  const isGenic =
+    ls === 'coding' ||
+    ls.startsWith('coding+') ||
+    ls === 'exonic' ||
+    ls.startsWith('exonic+') ||
+    ls === 'genic' ||
+    ls.startsWith('genic+');
+  if (ls.includes('regulatory') && !isGenic) {
     return 'regulatory';
   }
   return 'coding';

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AfFieldConfig,
   BedInterval,
+  ConsequenceGroupingConfig,
   CustomFilterPreset,
   FilterState,
   GadoTableData,
@@ -25,6 +26,12 @@ import {
   serializeSessionConfigJson,
 } from './lib/appConfig';
 import { filterRelevantClinvarRows } from './lib/acmg';
+import {
+  applyConsequenceGroupingToRows,
+  countReclassifiedRows,
+  loadConsequenceGroupingFromStorage,
+  saveConsequenceGroupingToStorage,
+} from './lib/consequenceGrouping';
 import { triggerTextDownload } from './lib/export';
 import {
   buildRohIntervalMap,
@@ -44,6 +51,7 @@ import {
 import { FileLoader } from './components/FileLoader';
 import { SummaryDashboard } from './components/SummaryDashboard';
 import { FilterSidebar } from './components/FilterSidebar';
+import { ConsequenceGroupingEditor } from './components/ConsequenceGroupingEditor';
 import { VariantTable } from './components/VariantTable';
 import { CombinationExplorer } from './components/CombinationExplorer';
 import { RohView } from './components/RohView';
@@ -86,6 +94,10 @@ export const App: React.FC = () => {
   const [customPresets, setCustomPresets] = useState<CustomFilterPreset[]>(() =>
     loadCustomPresetsFromStorage()
   );
+  const [consequenceGrouping, setConsequenceGrouping] = useState<ConsequenceGroupingConfig>(() =>
+    loadConsequenceGroupingFromStorage()
+  );
+  const [showGroupingEditor, setShowGroupingEditor] = useState(false);
   const [sessionConfigLabel, setSessionConfigLabel] = useState<string | null>(null);
   const [sessionConfigError, setSessionConfigError] = useState<string | null>(null);
   const [rohParams, setRohParams] = useState<RohParams>(DEFAULT_ROH_PARAMS);
@@ -128,6 +140,11 @@ export const App: React.FC = () => {
 
     if (parsed.customGenes && parsed.customGenes.length > 0) {
       setCustomGenes(new Set(parsed.customGenes));
+    }
+
+    if (parsed.consequenceGrouping) {
+      setConsequenceGrouping(parsed.consequenceGrouping);
+      saveConsequenceGroupingToStorage(parsed.consequenceGrouping);
     }
 
     if (parsed.activeFilter) {
@@ -188,8 +205,14 @@ export const App: React.FC = () => {
       presets: customPresets,
       customGenes,
       activeFilter: filter,
+      consequenceGrouping,
     });
     triggerTextDownload(json, 'variant_explorer_config.json', 'application/json');
+  };
+
+  const updateConsequenceGrouping = (next: ConsequenceGroupingConfig) => {
+    setConsequenceGrouping(next);
+    saveConsequenceGroupingToStorage(next);
   };
 
   const updateAfConfig = (next: AfFieldConfig) => {
@@ -244,14 +267,30 @@ export const App: React.FC = () => {
     [loadedFiles]
   );
 
-  const allCandidateRows = useMemo(
+  const rawCandidateRows = useMemo(
     () => candidateFiles.flatMap((f) => f.rows),
     [candidateFiles]
   );
 
+  const allCandidateRows = useMemo(
+    () => applyConsequenceGroupingToRows(rawCandidateRows, consequenceGrouping),
+    [rawCandidateRows, consequenceGrouping]
+  );
+
+  const reclassifiedCandidateCount = useMemo(
+    () => countReclassifiedRows(rawCandidateRows, consequenceGrouping),
+    [rawCandidateRows, consequenceGrouping]
+  );
+
   const allClinvarRows = useMemo(
-    () => filterRelevantClinvarRows(clinvarFiles.flatMap((f) => f.rows)),
-    [clinvarFiles]
+    () =>
+      filterRelevantClinvarRows(
+        applyConsequenceGroupingToRows(
+          clinvarFiles.flatMap((f) => f.rows),
+          consequenceGrouping
+        )
+      ),
+    [clinvarFiles, consequenceGrouping]
   );
 
   const availableConsequences = useMemo(() => {
@@ -527,22 +566,33 @@ export const App: React.FC = () => {
                 onSaveCustomPreset={handleSaveCustomPreset}
                 onDeleteCustomPreset={handleDeleteCustomPreset}
                 availableConsequences={availableConsequences}
+                onOpenGroupingEditor={() => setShowGroupingEditor(true)}
                 onRestoreLastFilters={() => {
                   const last = loadLastFiltersFromStorage();
                   if (last) setFilter(last);
                 }}
               />
-              <VariantTable
-                rows={filteredCandidateRows}
-                infoColumns={allInfoColumns}
-                gadoData={gadoData}
-                savedVariants={savedVariants}
-                onSaveVariant={handleSaveVariant}
-                onSelectGene={(gene) => {
-                  setSelectedGene(gene);
-                  setActiveTab('genes');
-                }}
-              />
+              <div className="variant-explorer-main">
+                <ConsequenceGroupingEditor
+                  grouping={consequenceGrouping}
+                  onChange={updateConsequenceGrouping}
+                  availableConsequences={availableConsequences}
+                  reclassifiedCount={reclassifiedCandidateCount}
+                  open={showGroupingEditor}
+                  onToggleOpen={setShowGroupingEditor}
+                />
+                <VariantTable
+                  rows={filteredCandidateRows}
+                  infoColumns={allInfoColumns}
+                  gadoData={gadoData}
+                  savedVariants={savedVariants}
+                  onSaveVariant={handleSaveVariant}
+                  onSelectGene={(gene) => {
+                    setSelectedGene(gene);
+                    setActiveTab('genes');
+                  }}
+                />
+              </div>
             </div>
           )}
 

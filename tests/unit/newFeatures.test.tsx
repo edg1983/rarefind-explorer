@@ -340,7 +340,7 @@ describe('Consequence-specific INFO filter rules (Item 6)', () => {
     expect(kept.map((r) => r.variant_id)).toEqual(['v_mis_hi', 'v_spl_hi', 'v_stop']);
   });
 
-  it('supports multiple consequences per rule, OR logic within a consequence group, and GREENDB-<std_type> consequences', () => {
+  it('supports multiple consequences per rule, OR logic within a consequence group, and greendb_<std_type> consequences', () => {
     const vMissenseHighCadd = makeTestRow({
       variant_id: 'v_mis_cadd',
       consequence: 'missense_variant',
@@ -360,14 +360,14 @@ describe('Consequence-specific INFO filter rules (Item 6)', () => {
       variant_id: 'v_reg_enh',
       link_source: 'regulatory_controlled',
       is_controlled_gene: true,
-      consequence: 'GREENDB-enhancer',
+      consequence: 'greendb_enhancer',
       infoColumns: { info_greendb_level: 3 },
     });
     const vPromoterLow = makeTestRow({
       variant_id: 'v_reg_prom_lo',
       link_source: 'regulatory_closest',
       is_closest_gene: true,
-      consequence: 'GREENDB-promoter',
+      consequence: 'greendb_promoter',
       infoColumns: { info_greendb_level: 1 },
     });
 
@@ -385,7 +385,7 @@ describe('Consequence-specific INFO filter rules (Item 6)', () => {
       {
         id: 'r_greendb',
         enabled: true,
-        consequences: ['GREENDB-enhancer', 'GREENDB-promoter'],
+        consequences: ['greendb_enhancer', 'greendb_promoter'],
         conditionLogic: 'AND',
         conditions: [
           { id: 'c3', infoColumn: 'greendb_level', op: '>=', value: '3', includeMissing: false },
@@ -414,7 +414,7 @@ describe('Consequence-specific INFO filter rules (Item 6)', () => {
         customGeneCount={0}
         hasGado={false}
         onRestoreLastFilters={() => {}}
-        availableConsequences={['GREENDB-enhancer', 'missense_variant']}
+        availableConsequences={['greendb_enhancer', 'missense_variant']}
       />
     );
 
@@ -430,14 +430,14 @@ describe('Consequence-specific INFO filter rules (Item 6)', () => {
         customGeneCount={0}
         hasGado={false}
         onRestoreLastFilters={() => {}}
-        availableConsequences={['GREENDB-enhancer', 'missense_variant']}
+        availableConsequences={['greendb_enhancer', 'missense_variant']}
       />
     );
 
-    // Multi-select GREENDB-enhancer alongside default missense_variant
-    fireEvent.click(screen.getByTestId('consequence-opt-0-GREENDB-enhancer'));
+    // Multi-select greendb_enhancer alongside default missense_variant
+    fireEvent.click(screen.getByTestId('consequence-opt-0-greendb_enhancer'));
     expect(currentFilter.consequenceInfoRules[0].consequences).toContain('missense_variant');
-    expect(currentFilter.consequenceInfoRules[0].consequences).toContain('GREENDB-enhancer');
+    expect(currentFilter.consequenceInfoRules[0].consequences).toContain('greendb_enhancer');
 
     // Switch condition logic to OR
     fireEvent.change(screen.getByTestId('consequence-rule-logic-0'), { target: { value: 'OR' } });
@@ -564,9 +564,9 @@ describe('ACMG SF v3.3 parser & actionable secondary findings evaluator (Item 9)
         family_id: '13281',
         variant_id: 'chr1:1435694:CCGAG:C',
         gene_symbol: 'VWA1',
-        link_source: 'coding+regulatory_both',
+        link_source: 'exonic+regulatory_both',
         impact: 'MODIFIER',
-        consequence: '5_prime_UTR_variant&GREENDB-enhancer',
+        consequence: '5_prime_UTR_variant&greendb_enhancer',
         clinvar_sig: 'Pathogenic',
       }),
       makeTestRow({
@@ -577,7 +577,7 @@ describe('ACMG SF v3.3 parser & actionable secondary findings evaluator (Item 9)
         link_source: 'regulatory_controlled',
         is_controlled_gene: true,
         impact: null,
-        consequence: 'GREENDB-enhancer',
+        consequence: 'greendb_enhancer',
         clinvar_sig: 'Pathogenic',
       }),
       makeTestRow({
@@ -585,9 +585,9 @@ describe('ACMG SF v3.3 parser & actionable secondary findings evaluator (Item 9)
         family_id: '13281',
         variant_id: 'chr1:1435694:CCGAG:C',
         gene_symbol: 'LINC01770',
-        link_source: 'coding+regulatory_both',
+        link_source: 'regulatory_both',
         impact: 'MODIFIER',
-        consequence: 'GREENDB-enhancer&upstream_gene_variant',
+        consequence: 'greendb_enhancer&upstream_gene_variant',
         clinvar_sig: 'Pathogenic',
       }),
       makeTestRow({
@@ -595,7 +595,7 @@ describe('ACMG SF v3.3 parser & actionable secondary findings evaluator (Item 9)
         family_id: '13281',
         variant_id: 'chr1:1435694:CCGAG:C',
         gene_symbol: 'LOC107985729',
-        link_source: 'coding',
+        link_source: 'flanking',
         impact: 'MODIFIER',
         consequence: 'downstream_gene_variant',
         clinvar_sig: 'Pathogenic',

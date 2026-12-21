@@ -245,8 +245,20 @@ export const VariantTable: React.FC<VariantTableProps> = ({
                       </td>
                       <td>
                         <div className="badge-stack">
-                          {row.link_source.startsWith('coding') && (
+                          {(row.link_source === 'coding' ||
+                            row.link_source.startsWith('coding+')) && (
                             <span className="badge badge-coding">Coding</span>
+                          )}
+                          {(row.link_source === 'exonic' ||
+                            row.link_source.startsWith('exonic+')) && (
+                            <span className="badge badge-exonic">Exonic</span>
+                          )}
+                          {(row.link_source === 'genic' ||
+                            row.link_source.startsWith('genic+')) && (
+                            <span className="badge badge-genic">Genic</span>
+                          )}
+                          {row.link_source === 'flanking' && (
+                            <span className="badge badge-flanking">Flanking</span>
                           )}
                           {row.is_closest_gene && (
                             <span className="badge badge-closest">Closest</span>

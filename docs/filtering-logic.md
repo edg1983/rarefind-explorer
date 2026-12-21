@@ -18,14 +18,21 @@ Each candidate row carries one or more inheritance models evaluated by `cohort_a
 - **`ALL`**: Keep rows matching **every** selected model (e.g. `dominant` AND `denovo`).
 - **`EXACT`**: Keep rows whose model set equals the **exact** selected set.
 
-## Link Provenance (Coding vs Closest vs Controlled)
+## Link Provenance (Coding / Exonic / Genic / Flanking / Regulatory)
 
-Regulatory variants linked via `GRCh38_GREEN-DB.bed.gz` retain separate boolean flags (`is_closest_gene`, `is_controlled_gene`) and `link_source`:
+Variants are classified biologically by their actual SO consequences rather than mere presence in `ANN`/`CSQ`, forming a nested hierarchy (**Coding ⊂ Exonic ⊂ Genic**), alongside **Flanking** and GREEN-DB **Regulatory** (`is_closest_gene`, `is_controlled_gene`):
 
-- **Coding Links**: Variants with coding/transcript annotation (`coding` or `coding+regulatory_*`).
+- **Coding Only (CDS & Splice)**: Protein-coding CDS and splice-site consequences (`coding` or `coding+regulatory_*`).
+- **Exonic (Coding + UTR / ncRNA Exons)**: Includes `coding` plus non-CDS exonic consequences (`5_prime_UTR_variant`, `3_prime_UTR_variant`, `non_coding_transcript_exon_variant`, etc.).
+- **Genic (Exonic + Intronic)**: Includes `exonic` plus intronic/transcript consequences (`intron_variant`, `NMD_transcript_variant`, etc.).
+- **Flanking**: `upstream_gene_variant` and `downstream_gene_variant` (outside gene boundaries; excluded from `Coding`, `Exonic`, and `Genic` filters).
 - **Closest Gene Only**: `is_closest_gene == true`.
 - **Controlled Gene Only**: `is_controlled_gene == true`.
 - **Both Closest & Controlled**: `is_closest_gene == true && is_controlled_gene == true`.
+
+### Customizing Consequence Grouping (Drag & Drop)
+
+Open **Customize Consequence Grouping** in the **Variant Explorer** tab (or click **Adjust Groups** next to the Link Provenance selector) to drag and drop individual SO consequence terms between **Coding**, **Exonic**, **Genic**, **Flanking**, and **Unassigned**. Changes reclassify variant provenance badges and filters live, persist in `localStorage`, and export/import via Session Configuration JSON.
 
 ## Proband Quality & SV Exemption
 
@@ -42,7 +49,7 @@ Every extra VCF `INFO` column exported by `cohort_analysis` (`info_<name>`) appe
 
 ## Consequence-Specific INFO Filter Rules & GREEN-DB Regulatory Consequences
 
-Regulatory links inferred from `GRCh38_GREEN-DB.bed.gz` are automatically represented among variant consequences using the `std_type` column as **`GREENDB-<std_type>`** (for example: `GREENDB-enhancer`, `GREENDB-promoter`, `GREENDB-bivalent`, `GREENDB-silencer`, `GREENDB-insulator`). These appear alongside coding SO terms in the Overview Top Consequences chart, Variant Explorer consequence search, and Consequence-Specific INFO Rules.
+Regulatory links inferred from `GRCh38_GREEN-DB.bed.gz` (or GREEN-VARAN v3 `ANN`/`CSQ`/`BCSQ` updates) are standardized among variant consequences using the `std_type` column as **`greendb_<std_type>`** (for example: `greendb_enhancer`, `greendb_promoter`, `greendb_bivalent`, `greendb_silencer`, `greendb_insulator`). These appear alongside SO terms in the Overview Top Consequences chart, Variant Explorer consequence search, and Consequence-Specific INFO Rules.
 
 Use **Consequence-Specific INFO Rules** in the left sidebar to apply different INFO thresholds to different consequence groups in a single filter pass.
 
@@ -50,11 +57,11 @@ Use **Consequence-Specific INFO Rules** in the left sidebar to apply different I
 
 - **Rule #1**: Consequences `missense_variant`, `inframe_deletion` with **`ANY (OR)`** logic → `cadd_phred > 20` **OR** `revel >= 0.7`
 - **Rule #2**: Consequences `splice_region_variant`, `splice_donor_variant` with **`ALL (AND)`** logic → `spliceAI >= 0.5`
-- **Rule #3**: Consequences `GREENDB-enhancer`, `GREENDB-promoter` → `greendb_level >= 3`
+- **Rule #3**: Consequences `greendb_enhancer`, `greendb_promoter` → `greendb_level >= 3`
 
 Each rule supports:
 
-- **Multi-select consequence picker**: select multiple SO and/or `GREENDB-<std_type>` consequences via checkboxes (plus search/custom entry), matched case-insensitively against `&`-joined consequences.
+- **Multi-select consequence picker**: select multiple SO and/or `greendb_<std_type>` consequences via checkboxes (plus search/custom entry), matched case-insensitively against `&`-joined consequences.
 - **Within-rule `AND` / `OR` condition logic** (`conditionLogic: "AND" | "OR"`): require **ALL** INFO conditions to pass (`AND`) or **ANY** INFO condition to pass (`OR`) for that consequence group.
 - Operators `>`, `>=`, `<`, `<=`, `==`, `!=`, `contains` with an `Include missing` toggle per condition.
 - Field resolution accepts either bare names (`cadd_phred`, `CADD`) or `info_`-prefixed names (`info_cadd_phred`), case-insensitively.

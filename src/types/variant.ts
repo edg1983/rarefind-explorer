@@ -4,13 +4,26 @@ export type InheritanceModel = 'dominant' | 'recessive' | 'denovo' | 'compound_h
 
 export type LinkSource =
   | 'coding'
+  | 'exonic'
+  | 'genic'
+  | 'flanking'
   | 'regulatory_closest'
   | 'regulatory_controlled'
   | 'regulatory_both'
   | 'coding+regulatory_closest'
   | 'coding+regulatory_controlled'
   | 'coding+regulatory_both'
+  | 'exonic+regulatory_closest'
+  | 'exonic+regulatory_controlled'
+  | 'exonic+regulatory_both'
+  | 'genic+regulatory_closest'
+  | 'genic+regulatory_controlled'
+  | 'genic+regulatory_both'
   | 'none';
+
+export type ConsequenceGroup = 'coding' | 'exonic' | 'genic' | 'flanking';
+
+export type ConsequenceGroupingConfig = Record<ConsequenceGroup, string[]>;
 
 export type ImpactLevel = 'HIGH' | 'MODERATE' | 'LOW' | 'MODIFIER';
 
@@ -178,6 +191,8 @@ export interface GadoColumnMapping {
 export type ProvenanceMode =
   | 'all'
   | 'coding'
+  | 'exonic'
+  | 'genic'
   | 'regulatory_any'
   | 'regulatory_closest'
   | 'regulatory_controlled'
@@ -260,6 +275,7 @@ export interface AppSessionConfig {
   presets?: CustomFilterPreset[];
   customGenes?: string[];
   activeFilter?: Partial<FilterState>;
+  consequenceGrouping?: Partial<ConsequenceGroupingConfig>;
 }
 
 export interface AcmgGeneEntry {

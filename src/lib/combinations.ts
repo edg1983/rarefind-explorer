@@ -22,12 +22,24 @@ function classifyPairType(v1: VariantRow, v2: VariantRow): string {
 
   const isReg1 = v1.is_closest_gene || v1.is_controlled_gene || v1.link_source.includes('regulatory');
   const isReg2 = v2.is_closest_gene || v2.is_controlled_gene || v2.link_source.includes('regulatory');
-  const isCod1 = v1.link_source.startsWith('coding');
-  const isCod2 = v2.link_source.startsWith('coding');
+  const tierOf = (ls: string): 'Coding' | 'Exonic' | 'Genic' | null => {
+    if (ls === 'coding' || ls.startsWith('coding+')) return 'Coding';
+    if (ls === 'exonic' || ls.startsWith('exonic+')) return 'Exonic';
+    if (ls === 'genic' || ls.startsWith('genic+')) return 'Genic';
+    return null;
+  };
+  const t1 = tierOf(v1.link_source);
+  const t2 = tierOf(v2.link_source);
 
   let linkLabel = 'Coding + Coding';
-  if ((isCod1 && isReg2) || (isReg1 && isCod2)) linkLabel = 'Coding + Regulatory';
-  else if (isReg1 && isReg2) linkLabel = 'Regulatory + Regulatory';
+  if ((t1 && isReg2) || (isReg1 && t2)) {
+    const genicLabel = t1 ?? t2 ?? 'Coding';
+    linkLabel = `${genicLabel} + Regulatory`;
+  } else if (isReg1 && isReg2) {
+    linkLabel = 'Regulatory + Regulatory';
+  } else if (t1 && t2) {
+    linkLabel = t1 === t2 ? `${t1} + ${t2}` : `${t1} + ${t2}`;
+  }
 
   return `${sourceLabel} (${linkLabel})`;
 }
@@ -107,13 +119,21 @@ export function extractCompHetPairs(
 }
 
 export function rowMatchesProvenanceMode(row: VariantRow, mode: ProvenanceMode): boolean {
+  const ls = row.link_source;
+  const isCoding = ls === 'coding' || ls.startsWith('coding+');
+  const isExonic = isCoding || ls === 'exonic' || ls.startsWith('exonic+');
+  const isGenic = isExonic || ls === 'genic' || ls.startsWith('genic+');
   switch (mode) {
     case 'all':
       return true;
     case 'coding':
-      return row.link_source === 'coding' || row.link_source.startsWith('coding+');
+      return isCoding;
+    case 'exonic':
+      return isExonic;
+    case 'genic':
+      return isGenic;
     case 'regulatory_any':
-      return row.is_closest_gene || row.is_controlled_gene || row.link_source.includes('regulatory');
+      return row.is_closest_gene || row.is_controlled_gene || ls.includes('regulatory');
     case 'regulatory_closest':
       return row.is_closest_gene;
     case 'regulatory_controlled':
@@ -141,6 +161,8 @@ export interface GeneCombinationMatch {
   models: string[];
   sourceTypes: string[];
   hasCoding: boolean;
+  hasExonic: boolean;
+  hasGenic: boolean;
   hasClosestReg: boolean;
   hasControlledReg: boolean;
 }
@@ -174,13 +196,17 @@ export function findGeneCombinations(
     const modelSet = new Set<string>();
     const sourceSet = new Set<string>();
     let hasCoding = false;
+    let hasExonic = false;
+    let hasGenic = false;
     let hasClosestReg = false;
     let hasControlledReg = false;
 
     for (const r of groupRows) {
       r.modelsList.forEach((m) => modelSet.add(m));
       sourceSet.add(r.source_type);
-      if (r.link_source.startsWith('coding')) hasCoding = true;
+      if (r.link_source === 'coding' || r.link_source.startsWith('coding+')) hasCoding = true;
+      if (r.link_source === 'exonic' || r.link_source.startsWith('exonic+')) hasExonic = true;
+      if (r.link_source === 'genic' || r.link_source.startsWith('genic+')) hasGenic = true;
       if (r.is_closest_gene) hasClosestReg = true;
       if (r.is_controlled_gene) hasControlledReg = true;
     }
@@ -193,6 +219,8 @@ export function findGeneCombinations(
       models: [...modelSet].sort(),
       sourceTypes: [...sourceSet].sort(),
       hasCoding,
+      hasExonic,
+      hasGenic,
       hasClosestReg,
       hasControlledReg,
     });

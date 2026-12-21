@@ -263,7 +263,16 @@ export function extractClinVarDatabaseGenes(row: VariantRow): string[] {
 
 function isDirectCodingOrGenicLink(row: VariantRow): boolean {
   const ls = (row.link_source ?? '').toLowerCase();
-  return ls === '' || ls === 'none' || ls === 'coding' || ls.startsWith('coding');
+  return (
+    ls === '' ||
+    ls === 'none' ||
+    ls === 'coding' ||
+    ls.startsWith('coding+') ||
+    ls === 'exonic' ||
+    ls.startsWith('exonic+') ||
+    ls === 'genic' ||
+    ls.startsWith('genic+')
+  );
 }
 
 function hasDirectIntragenicConsequence(row: VariantRow): boolean {
@@ -275,7 +284,7 @@ function hasDirectIntragenicConsequence(row: VariantRow): boolean {
   if (tokens.length === 0) return true;
   return tokens.some((tok) => {
     const lower = tok.toLowerCase();
-    if (lower.startsWith('greendb-')) return false;
+    if (lower.startsWith('greendb_')) return false;
     return !FLANKING_OR_REGULATORY_CSQ.has(lower);
   });
 }

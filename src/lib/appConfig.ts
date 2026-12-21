@@ -2,6 +2,7 @@ import {
   AfFieldConfig,
   AppSessionConfig,
   CarrierCountRule,
+  ConsequenceGroupingConfig,
   ConsequenceInfoCondition,
   ConsequenceInfoOperator,
   ConsequenceInfoRule,
@@ -10,6 +11,10 @@ import {
   InfoColumnMeta,
   SegregationConfig,
 } from '../types/variant';
+import {
+  isDefaultConsequenceGrouping,
+  sanitizeConsequenceGrouping,
+} from './consequenceGrouping';
 import { createDefaultFilterState } from './filters';
 
 export const DEFAULT_AF_CONFIG: AfFieldConfig = {
@@ -187,6 +192,7 @@ export interface ParsedSessionConfig {
   defaultPresetId?: string;
   customGenes?: string[];
   activeFilter?: Partial<FilterState>;
+  consequenceGrouping?: ConsequenceGroupingConfig;
 }
 
 export function parseSessionConfigObject(raw: unknown): ParsedSessionConfig {
@@ -202,6 +208,7 @@ export function parseSessionConfigObject(raw: unknown): ParsedSessionConfig {
     'defaultPresetId' in obj ||
     'activeFilter' in obj ||
     'customGenes' in obj ||
+    'consequenceGrouping' in obj ||
     'version' in obj;
 
   if (!looksLikeSessionConfig) {
@@ -226,6 +233,12 @@ export function parseSessionConfigObject(raw: unknown): ParsedSessionConfig {
     cfg.activeFilter && typeof cfg.activeFilter === 'object' && !Array.isArray(cfg.activeFilter)
       ? cfg.activeFilter
       : undefined;
+  const consequenceGrouping =
+    cfg.consequenceGrouping &&
+    typeof cfg.consequenceGrouping === 'object' &&
+    !Array.isArray(cfg.consequenceGrouping)
+      ? sanitizeConsequenceGrouping(cfg.consequenceGrouping)
+      : undefined;
 
   return {
     af,
@@ -233,6 +246,7 @@ export function parseSessionConfigObject(raw: unknown): ParsedSessionConfig {
     defaultPresetId,
     customGenes,
     activeFilter,
+    consequenceGrouping,
   };
 }
 
@@ -247,6 +261,7 @@ export function serializeSessionConfigJson(params: {
   defaultPresetId?: string;
   customGenes?: Set<string>;
   activeFilter?: FilterState;
+  consequenceGrouping?: ConsequenceGroupingConfig;
 }): string {
   const payload: AppSessionConfig = {
     version: '1.0',
@@ -258,6 +273,9 @@ export function serializeSessionConfigJson(params: {
     presets: params.presets,
     ...(params.customGenes && params.customGenes.size > 0
       ? { customGenes: [...params.customGenes].sort() }
+      : {}),
+    ...(params.consequenceGrouping && !isDefaultConsequenceGrouping(params.consequenceGrouping)
+      ? { consequenceGrouping: params.consequenceGrouping }
       : {}),
     ...(params.activeFilter ? { activeFilter: params.activeFilter } : {}),
   };

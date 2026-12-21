@@ -223,8 +223,8 @@ export async function parseParquetBuffer(
     const isClosest = toBoolean(raw.is_closest_gene);
     const isControlled = toBoolean(raw.is_controlled_gene);
 
-    // Ensure GREEN-DB regulatory links include GREENDB-<std_type> in consequence
-    // (direct from cohort_analysis, with INFO fallback for older Parquet outputs).
+    // Ensure GREEN-DB regulatory links include greendb_<std_type> in consequence
+    // (direct from cohort_analysis, with INFO fallback if consequence omitted it).
     let consequence = toStringOrNull(raw.consequence);
     if (isClosest || isControlled || linkSource.includes('regulatory')) {
       const terms = new Set(
@@ -233,7 +233,7 @@ export async function parseParquetBuffer(
           .map((s) => s.trim())
           .filter(Boolean)
       );
-      if (![...terms].some((t) => t.startsWith('GREENDB-'))) {
+      if (![...terms].some((t) => t.toLowerCase().startsWith('greendb_'))) {
         const rawStdType =
           infoColumns['info_greendb_stdtype'] ??
           infoColumns['info_GREENDB_STDTYPE'] ??
@@ -241,9 +241,9 @@ export async function parseParquetBuffer(
           infoMap['std_type'];
         if (typeof rawStdType === 'string' && rawStdType.trim()) {
           for (const tok of rawStdType.split(/[,;&|]+/)) {
-            const clean = tok.trim();
-            if (clean && clean !== '.' && clean.toLowerCase() !== 'na') {
-              terms.add(`GREENDB-${clean}`);
+            const clean = tok.trim().toLowerCase();
+            if (clean && clean !== '.' && clean !== 'na') {
+              terms.add(clean.startsWith('greendb_') ? clean : `greendb_${clean}`);
             }
           }
           if (terms.size > 0) {

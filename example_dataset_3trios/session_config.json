@@ -66,9 +66,9 @@
             "label": "High-Confidence GREEN-DB Regulatory",
             "enabled": true,
             "consequences": [
-              "GREENDB-enhancer",
-              "GREENDB-promoter",
-              "GREENDB-bivalent"
+              "greendb_enhancer",
+              "greendb_promoter",
+              "greendb_bivalent"
             ],
             "conditionLogic": "AND",
             "conditions": [

@@ -324,7 +324,9 @@ export const CombinationExplorer: React.FC<CombinationExplorerProps> = ({
                 }
               >
                 <option value="all">Any Provenance</option>
-                <option value="coding">Coding</option>
+                <option value="coding">Coding (CDS &amp; Splice)</option>
+                <option value="exonic">Exonic (Coding + UTR)</option>
+                <option value="genic">Genic (Exonic + Intronic)</option>
                 <option value="regulatory_any">Any Regulatory</option>
                 <option value="regulatory_closest">Closest Gene Regulatory</option>
                 <option value="regulatory_controlled">Controlled Gene Regulatory</option>
@@ -396,6 +398,8 @@ export const CombinationExplorer: React.FC<CombinationExplorerProps> = ({
                       <td>{m.models.join(', ')}</td>
                       <td>
                         {m.hasCoding && <span className="badge badge-coding">Coding</span>}{' '}
+                        {m.hasExonic && <span className="badge badge-exonic">Exonic</span>}{' '}
+                        {m.hasGenic && <span className="badge badge-genic">Genic</span>}{' '}
                         {m.hasClosestReg && <span className="badge badge-closest">Closest</span>}{' '}
                         {m.hasControlledReg && (
                           <span className="badge badge-controlled">Controlled</span>

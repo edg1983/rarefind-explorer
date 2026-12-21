@@ -145,7 +145,7 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
       .map(([label, value]) => ({
         label,
         value,
-        color: label.startsWith('GREENDB-') ? '#7c3aed' : '#0f766e',
+        color: label.toLowerCase().startsWith('greendb_') ? '#7c3aed' : '#0f766e',
       }));
   }, [filteredCandidateRows]);
 

@@ -2,8 +2,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-export const COHORT_BIN = '/ssu/gassu/GAU_tools/variant_explorer/rarefind-cli/target/release/rarefind-cli';
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const PREBUILT_FIXTURES_DIR = path.resolve(THIS_DIR, '../fixtures/prebuilt');
+
+export const COHORT_BIN =
+  process.env.RAREFIND_CLI_BIN ||
+  path.resolve(THIS_DIR, '../../../rarefind-cli/target/release/rarefind-cli');
 
 export interface GeneratedFixtures {
   workDir: string;
@@ -16,10 +22,7 @@ export interface GeneratedFixtures {
 }
 
 export function getTestScratchBase(): string {
-  const dir = path.join(
-    os.homedir(),
-    '.gemini/antigravity/scratch/teamwork_tmp/3d6a4adf-99f2-4a27-a279-c4ee54bdad0c'
-  );
+  const dir = path.join(os.tmpdir(), 'rarefind_explorer_test_fixtures');
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -137,16 +140,31 @@ export function generateCohortFixtures(baseTempDir: string = getTestScratchBase(
     ].join('\n') + '\n'
   );
 
-  // Run real cohort_analysis for plain outputs
-  execFileSync(COHORT_BIN, ['--config', configPath, '--threads', '2'], { stdio: 'pipe' });
-
-  // Run real cohort_analysis for encrypted outputs
   const password = 'TestPassword123!';
-  execFileSync(
-    COHORT_BIN,
-    ['--config', configPath, '--out-dir', encOutDir, '--threads', '2', '--password', password],
-    { stdio: 'pipe' }
-  );
+  const hasCliBinary = fs.existsSync(COHORT_BIN);
+
+  if (hasCliBinary) {
+    // Run real rarefind-cli for plain outputs
+    execFileSync(COHORT_BIN, ['--config', configPath, '--threads', '2'], { stdio: 'pipe' });
+
+    // Run real rarefind-cli for encrypted outputs
+    execFileSync(
+      COHORT_BIN,
+      ['--config', configPath, '--out-dir', encOutDir, '--threads', '2', '--password', password],
+      { stdio: 'pipe' }
+    );
+  } else {
+    // Standalone / GitHub Actions fallback: copy committed real rarefind-cli Parquet + CVARENC1 fixtures
+    const prePlain = path.join(PREBUILT_FIXTURES_DIR, 'out_plain');
+    const preEnc = path.join(PREBUILT_FIXTURES_DIR, 'out_enc');
+    if (!fs.existsSync(prePlain) || !fs.existsSync(preEnc)) {
+      throw new Error(
+        `Neither rarefind-cli binary (${COHORT_BIN}) nor prebuilt fixtures (${PREBUILT_FIXTURES_DIR}) were found.`
+      );
+    }
+    fs.cpSync(prePlain, plainOutDir, { recursive: true });
+    fs.cpSync(preEnc, encOutDir, { recursive: true });
+  }
 
   // Create GADO folder mode fixtures (Rank before Zscore as real GADO.jar emits, plus samples.txt sidecar)
   fs.writeFileSync(path.join(gadoFolderDir, 'samples.txt'), 'FAM1\nFAM_EMPTY\n');

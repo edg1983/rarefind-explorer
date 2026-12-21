@@ -1,6 +1,6 @@
-# variant_explorer
+# rarefind-explorer
 
-`variant_explorer` is a modern, permissively licensed (MIT) rare-disease genomic variant exploration web application and standalone cross-platform desktop launcher for analyzing outputs from `cohort_analysis`.
+**RAREFIND** (*Regulatory And Rare Exonic Family Inheritance & Novel Discovery*) — `rarefind-explorer` is a modern, permissively licensed (MIT) rare-disease WGS pedigree variant exploration web application and standalone cross-platform desktop launcher for analyzing outputs from **`rarefind-cli`**.
 
 All Parquet parsing, `CVARENC1` decryption, filtering, ROH detection, compound-heterozygote pairing, GADO prioritization, charting, and exports execute **100% locally in the browser** with zero data uploaded to any external server.
 
@@ -32,15 +32,15 @@ All Parquet parsing, `CVARENC1` decryption, filtering, ROH detection, compound-h
 
 Pre-built zero-CGO (`CGO_ENABLED=0`) standalone executables embed `dist/` via Go `embed.FS`:
 
-- `release/variant_explorer-linux-amd64`
-- `release/variant_explorer-darwin-amd64`
-- `release/variant_explorer-darwin-arm64`
-- `release/variant_explorer-windows-amd64.exe`
+- `release/rarefind-explorer-linux-amd64`
+- `release/rarefind-explorer-darwin-amd64`
+- `release/rarefind-explorer-darwin-arm64`
+- `release/rarefind-explorer-windows-amd64.exe`
 
 ### Launcher CLI Flags
 
 ```bash
-./release/variant_explorer-linux-amd64 [--port 0] [--no-open] [--data-dir /path/to/cohort_outputs]
+./release/rarefind-explorer-linux-amd64 [--port 0] [--no-open] [--data-dir /path/to/rarefind_outputs] [--config /path/to/session_config.json]
 ```
 
 - `--port <int>`: TCP port on `127.0.0.1` (default `0`, ephemeral free port). Always binds `127.0.0.1` so browser WebCrypto `crypto.subtle` runs in a Secure Context.
@@ -51,7 +51,7 @@ Pre-built zero-CGO (`CGO_ENABLED=0`) standalone executables embed `dist/` via Go
 
 ## Supported Input Formats
 
-1. **`cohort_analysis` Parquet Outputs**:
+1. **`rarefind-cli` Parquet Outputs**:
    - `<FID>.candidates.parquet` / `<FID>.clinvar.parquet` (Snappy-compressed, `cohort_metadata` KV JSON, 35 fixed columns + typed `info_<field>` columns).
    - Encrypted `.parquet.enc` (`CVARENC1` 48-byte header: 8B magic `CVARENC1`, LE `u32` `m_cost`, `t_cost`, `p_cost`, 16B salt, 12B nonce + AES-256-GCM ciphertext with 48B header AAD).
 2. **GADO HPO Priority Lists**:

@@ -1,6 +1,6 @@
 # Filtering Logic & Consequence-Specific INFO Rules
 
-Variant Explorer applies filters deterministically in a sequential pipeline (visualized live in the **Filter Explorer** funnel tab):
+RAREFIND Explorer applies filters deterministically in a sequential pipeline (visualized live in the **Filter Explorer** funnel tab):
 
 1. **Family Scope** (`Active Family` / `Family Scope`)
 2. **Custom Target BED** (`Custom BED Only`)
@@ -12,7 +12,7 @@ Variant Explorer applies filters deterministically in a sequential pipeline (vis
 
 ## Inheritance Models (`ANY` / `ALL` / `EXACT`)
 
-Each candidate row carries one or more inheritance models evaluated by `cohort_analysis` (`dominant`, `recessive`, `denovo`, `compound_het`):
+Each candidate row carries one or more inheritance models evaluated by `rarefind-cli` (`dominant`, `recessive`, `denovo`, `compound_het`):
 
 - **`ANY`**: Keep rows matching **at least one** selected model.
 - **`ALL`**: Keep rows matching **every** selected model (e.g. `dominant` AND `denovo`).
@@ -41,7 +41,7 @@ Open **Customize Consequence Grouping** in the **Variant Explorer** tab (or clic
 
 ## Dynamic INFO Columns
 
-Every extra VCF `INFO` column exported by `cohort_analysis` (`info_<name>`) appears automatically under **Dynamic INFO Columns** with type-appropriate controls:
+Every extra VCF `INFO` column exported by `rarefind-cli` (`info_<name>`) appears automatically under **Dynamic INFO Columns** with type-appropriate controls:
 
 - **Numeric**: Min / Max bounds + `Include missing` toggle.
 - **Boolean**: `Any` / `True` / `False` + `Include missing` toggle.

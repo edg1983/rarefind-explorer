@@ -23,7 +23,7 @@ const DOC_SECTIONS: DocSection[] = [
       'Password-protected .parquet.enc containers use Argon2id + AES-256-GCM (WebCrypto on 127.0.0.1 / HTTPS).',
       'Standalone binaries accept --data-dir <dir> to expose local files for one-click loading and --config <file.json> to pre-load session settings.',
     ],
-    example: './variant_explorer-darwin-arm64 --data-dir ./cohort_out --config ./session_config.json',
+    example: './rarefind-explorer-darwin-arm64 --data-dir ./cohort_out --config ./session_config.json',
   },
   {
     id: 'config-presets',
@@ -189,11 +189,11 @@ export const DocsView: React.FC = () => {
   }, [query, selectedCategory]);
 
   return (
-    <div className="tab-view" role="region" aria-label="Variant Explorer Documentation" data-testid="docs-view">
+    <div className="tab-view" role="region" aria-label="RAREFIND Explorer Documentation" data-testid="docs-view">
       <div className="panel-card">
         <div className="toolbar-row">
           <div>
-            <h2>Variant Explorer Quick Reference &amp; Documentation</h2>
+            <h2>RAREFIND Explorer Quick Reference &amp; Documentation</h2>
             <p className="muted-text">
               Search filtering logic, session config schema, PanelApp import, GADO modes, and ACMG
               secondary finding rules.

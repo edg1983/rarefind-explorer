@@ -1,6 +1,6 @@
-site_name: Variant Explorer
-site_description: Client-side rare-disease genomic variant explorer for cohort_analysis outputs
-repo_name: Variant Explorer
+site_name: RAREFIND Explorer
+site_description: RAREFIND Explorer — Client-side rare-disease WGS pedigree variant explorer for rarefind-cli outputs
+repo_name: RAREFIND Explorer
 theme:
   name: material
   palette:

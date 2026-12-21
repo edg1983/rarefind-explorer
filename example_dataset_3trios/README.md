@@ -1,27 +1,27 @@
 # 3-Trio Example Dataset (`13281`, `13292`, `Y079`)
 
-Ready-to-analyze 3-trio real 1000 Genomes DRAGEN v4.4.7 dataset (`chr1,chr17,chr22`) generated with **GREEN-VARAN v3** (CSQ update enabled on both small variants and SVs), the latest `cohort_analysis` (biological `coding` ⊂ `exonic` ⊂ `genic` + `flanking` + `regulatory` provenance, canonical `greendb_<std_type>` regulatory consequences, and filter-bypassing ClinVar P/LP with NCBI `GENEINFO`), and `GADO 1.0.1`.
+Ready-to-analyze 3-trio real 1000 Genomes DRAGEN v4.4.7 dataset (`chr1,chr17,chr22`) generated with **GREEN-VARAN v3** (CSQ update enabled on both small variants and SVs), the latest `rarefind-cli` (biological `coding` ⊂ `exonic` ⊂ `genic` + `flanking` + `regulatory` provenance, canonical `greendb_<std_type>` regulatory consequences, and filter-bypassing ClinVar P/LP with NCBI `GENEINFO`), and `GADO 1.0.1`.
 
-## Launch in Variant Explorer
+## Launch in RAREFIND Explorer
 
 ```bash
 # macOS (Apple Silicon)
-./release/variant_explorer-darwin-arm64 \
+./release/rarefind-explorer-darwin-arm64 \
   -data-dir ./example_dataset_3trios \
   -config ./example_dataset_3trios/session_config.json
 
 # macOS (Intel)
-./release/variant_explorer-darwin-amd64 \
+./release/rarefind-explorer-darwin-amd64 \
   -data-dir ./example_dataset_3trios \
   -config ./example_dataset_3trios/session_config.json
 
 # Linux
-./release/variant_explorer-linux-amd64 \
+./release/rarefind-explorer-linux-amd64 \
   -data-dir ./example_dataset_3trios \
   -config ./example_dataset_3trios/session_config.json
 
 # Windows (PowerShell)
-.\release\variant_explorer-windows-amd64.exe `
+.\release\rarefind-explorer-windows-amd64.exe `
   -data-dir .\example_dataset_3trios `
   -config .\example_dataset_3trios\session_config.json
 ```
@@ -41,5 +41,5 @@ Then click **Load --data-dir** in the top loader bar to load all 6 Parquet files
 ## Annotations & Included Files
 - **Small variants**: DRAGEN v4.4.7 joint-called trios, `bcftools norm -m -any`, `bcftools +fill-tags` (`AF`), `snpEff 5.1` (`GRCh38.p13` `ANN`), `echtvar 0.2.0` (`gnomad.v3.1.2`: `gnomad_popmax_af`, `gnomad_af`, `gnomad_nhomalt`), NCBI GRCh38 ClinVar (`CLNSIG`, `CLNDN`, `CLNREVSTAT`, `GENEINFO`), and **GREEN-VARAN v3** (`GRCh38_GREEN-DB.bed.gz` with CSQ update enabled: `greendb_id`, `greendb_stdtype`, `greendb_constraint`, `greendb_level`, plus canonical `greendb_<std_type>` consequences).
 - **Structural variants**: DRAGEN v4.4.7 trio SV VCFs, `bcftools +fill-tags` (`AF`), and **GREEN-VARAN v3** `sv` (with CSQ update enabled).
-- **Filters applied by `cohort_analysis`**: `gnomad_popmax_af < 0.01`, `QUAL >= 30`, `FILTER == "PASS"` (small); `FILTER == "PASS"` (SV). ClinVar P/LP rows bypass all filters.
+- **Filters applied by `rarefind-cli`**: `gnomad_popmax_af < 0.01`, `QUAL >= 30`, `FILTER == "PASS"` (small); `FILTER == "PASS"` (SV). ClinVar P/LP rows bypass all filters.
 - **Session Config (`session_config.json`)**: Pre-configures Cohort AF (`AF`), Population AF (`gnomad_popmax_af`), 13 chr1/chr17/chr22 ACMG SF v3.3 genes in Custom Genes, and two presets demonstrating Consequence-Specific INFO Rules (including `greendb_enhancer`/`greendb_promoter`/`greendb_bivalent` with `greendb_level >= 3`).

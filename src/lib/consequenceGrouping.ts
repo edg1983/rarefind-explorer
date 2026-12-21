@@ -131,7 +131,7 @@ const BCSQ_SHORT_ALIASES: Record<string, string> = {
   downstream: 'downstream_gene_variant',
 };
 
-const STORAGE_KEY = 'variant_explorer_consequence_grouping_v1';
+const STORAGE_KEY = 'rarefind_explorer_consequence_grouping_v1';
 
 export function cloneDefaultConsequenceGrouping(): ConsequenceGroupingConfig {
   return {

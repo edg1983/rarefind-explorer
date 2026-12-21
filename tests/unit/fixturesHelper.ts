@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-export const COHORT_BIN = '/ssu/gassu/GAU_tools/variant_explorer/cohort_analysis/target/release/cohort_analysis';
+export const COHORT_BIN = '/ssu/gassu/GAU_tools/variant_explorer/rarefind-cli/target/release/rarefind-cli';
 
 export interface GeneratedFixtures {
   workDir: string;

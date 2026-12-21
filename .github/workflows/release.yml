@@ -51,15 +51,15 @@ jobs:
 
       - name: Package web bundle and generate SHA-256 checksums
         run: |
-          tar -czf release/variant_explorer-web-dist.tar.gz -C dist .
+          tar -czf release/rarefind-explorer-web-dist.tar.gz -C dist .
           (
             cd release
             sha256sum \
-              variant_explorer-darwin-amd64 \
-              variant_explorer-darwin-arm64 \
-              variant_explorer-linux-amd64 \
-              variant_explorer-windows-amd64.exe \
-              variant_explorer-web-dist.tar.gz \
+              rarefind-explorer-darwin-amd64 \
+              rarefind-explorer-darwin-arm64 \
+              rarefind-explorer-linux-amd64 \
+              rarefind-explorer-windows-amd64.exe \
+              rarefind-explorer-web-dist.tar.gz \
               > SHA256SUMS.txt
           )
           ls -lh release/
@@ -71,11 +71,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release upload "${{ github.event.release.tag_name }}" \
-            release/variant_explorer-darwin-amd64 \
-            release/variant_explorer-darwin-arm64 \
-            release/variant_explorer-linux-amd64 \
-            release/variant_explorer-windows-amd64.exe \
-            release/variant_explorer-web-dist.tar.gz \
+            release/rarefind-explorer-darwin-amd64 \
+            release/rarefind-explorer-darwin-arm64 \
+            release/rarefind-explorer-linux-amd64 \
+            release/rarefind-explorer-windows-amd64.exe \
+            release/rarefind-explorer-web-dist.tar.gz \
             release/SHA256SUMS.txt \
             --clobber
 
@@ -83,11 +83,11 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: variant_explorer-release-artifacts
+          name: rarefind-explorer-release-artifacts
           path: |
-            release/variant_explorer-darwin-amd64
-            release/variant_explorer-darwin-arm64
-            release/variant_explorer-linux-amd64
-            release/variant_explorer-windows-amd64.exe
-            release/variant_explorer-web-dist.tar.gz
+            release/rarefind-explorer-darwin-amd64
+            release/rarefind-explorer-darwin-arm64
+            release/rarefind-explorer-linux-amd64
+            release/rarefind-explorer-windows-amd64.exe
+            release/rarefind-explorer-web-dist.tar.gz
             release/SHA256SUMS.txt

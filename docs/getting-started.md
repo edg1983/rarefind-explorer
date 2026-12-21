@@ -8,22 +8,22 @@ Download the pre-built executable for your operating system from the GitHub Rele
 
 | Platform | Binary |
 | --- | --- |
-| macOS (Apple Silicon M1–M4) | `variant_explorer-darwin-arm64` |
-| macOS (Intel) | `variant_explorer-darwin-amd64` |
-| Windows (x86_64) | `variant_explorer-windows-amd64.exe` |
-| Linux (x86_64) | `variant_explorer-linux-amd64` |
+| macOS (Apple Silicon M1–M4) | `rarefind-explorer-darwin-arm64` |
+| macOS (Intel) | `rarefind-explorer-darwin-amd64` |
+| Windows (x86_64) | `rarefind-explorer-windows-amd64.exe` |
+| Linux (x86_64) | `rarefind-explorer-linux-amd64` |
 
 Supported CLI flags:
 
 - `--port <int>`: TCP port on `127.0.0.1` (default `0`, automatically chooses an ephemeral free port).
 - `--no-open`: Start the local server without opening a browser window.
 - `--data-dir <dir>`: Expose local `.parquet`, `.parquet.enc`, `.tsv`, `.txt`, `.csv`, and `.bed` files read-only via `/api/data-files` for one-click loading in the UI.
-- `--config <file.json>`: Pre-load a Variant Explorer Session Configuration JSON file (AF fields, custom presets, default preset, custom genes) automatically at startup.
+- `--config <file.json>`: Pre-load a RAREFIND Explorer Session Configuration JSON file (AF fields, custom presets, default preset, custom genes) automatically at startup.
 
 !!! tip "macOS Gatekeeper"
     If macOS warns that the downloaded binary is from an unidentified developer, clear the quarantine attribute once:
     ```bash
-    xattr -d com.apple.quarantine ./variant_explorer-darwin-arm64
+    xattr -d com.apple.quarantine ./rarefind-explorer-darwin-arm64
     ```
 
 ## Loading Cohort Files

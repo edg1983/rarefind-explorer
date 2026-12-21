@@ -22,8 +22,8 @@ export const DEFAULT_AF_CONFIG: AfFieldConfig = {
   populationAfField: 'gnomad_af',
 };
 
-const CUSTOM_PRESETS_STORAGE_KEY = 'variant_explorer_custom_presets_v1';
-const AF_CONFIG_STORAGE_KEY = 'variant_explorer_af_config_v1';
+const CUSTOM_PRESETS_STORAGE_KEY = 'rarefind_explorer_custom_presets_v1';
+const AF_CONFIG_STORAGE_KEY = 'rarefind_explorer_af_config_v1';
 
 const VALID_CONSEQUENCE_OPS: ConsequenceInfoOperator[] = [
   '>',

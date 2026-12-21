@@ -72,7 +72,7 @@ type TabId =
   | 'saved'
   | 'docs';
 
-const SAVED_VARIANTS_STORAGE_KEY = 'variant_explorer_saved_variants_v1';
+const SAVED_VARIANTS_STORAGE_KEY = 'rarefind_explorer_saved_variants_v1';
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'overview', label: 'Overview & Charts' },
@@ -207,7 +207,7 @@ export const App: React.FC = () => {
       activeFilter: filter,
       consequenceGrouping,
     });
-    triggerTextDownload(json, 'variant_explorer_config.json', 'application/json');
+    triggerTextDownload(json, 'rarefind_explorer_config.json', 'application/json');
   };
 
   const updateConsequenceGrouping = (next: ConsequenceGroupingConfig) => {
@@ -460,9 +460,9 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <header className="app-header">
         <div className="header-brand">
-          <h1>Variant Explorer</h1>
+          <h1>RAREFIND Explorer</h1>
           <span className="subtitle">
-            Client-Side Rare-Disease Genomics · Parquet + CVARENC1 + Regulatory Provenance + GADO + ACMG
+            Regulatory And Rare Exonic Family Inheritance &amp; Novel Discovery · Parquet + CVARENC1 + Regulatory Provenance + GADO + ACMG
           </span>
         </div>
         <div className="header-status">

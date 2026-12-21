@@ -2,7 +2,7 @@
 
 ## ClinVar P/LP Filter-Bypass Table
 
-When `clinvar_field` is configured in `cohort_analysis`, all variants reported as **Pathogenic** or **Likely Pathogenic** are written to `<FID>.clinvar.parquet[.enc]` **disregarding any configured cohort INFO filter**.
+When `clinvar_field` is configured in `rarefind-cli`, all variants reported as **Pathogenic** or **Likely Pathogenic** are written to `<FID>.clinvar.parquet[.enc]` **disregarding any configured cohort INFO filter**.
 
 In the **ClinVar P/LP** tab:
 
@@ -12,7 +12,7 @@ In the **ClinVar P/LP** tab:
 
 ## ACMG Actionable Secondary Findings
 
-Above the ClinVar P/LP table, Variant Explorer automatically evaluates all loaded ClinVar Pathogenic / Likely Pathogenic variants against the **ACMG Secondary Findings** gene list.
+Above the ClinVar P/LP table, RAREFIND Explorer automatically evaluates all loaded ClinVar Pathogenic / Likely Pathogenic variants against the **ACMG Secondary Findings** gene list.
 
 ### Embedded ACMG SF v3.3 Table & Custom Override
 

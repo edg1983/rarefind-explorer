@@ -19,14 +19,15 @@ rm -rf "${REPO_ROOT}/launcher/dist"
 cp -R "${REPO_ROOT}/dist" "${REPO_ROOT}/launcher/dist"
 
 mkdir -p "${REPO_ROOT}/release"
+rm -f "${REPO_ROOT}/release"/variant_explorer-*
 
 cd "${REPO_ROOT}/launcher"
 
 echo "==> Building standalone Go binaries (CGO_ENABLED=0)..."
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "${REPO_ROOT}/release/variant_explorer-linux-amd64" .
-CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "${REPO_ROOT}/release/variant_explorer-darwin-amd64" .
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "${REPO_ROOT}/release/variant_explorer-darwin-arm64" .
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "${REPO_ROOT}/release/variant_explorer-windows-amd64.exe" .
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "${REPO_ROOT}/release/rarefind-explorer-linux-amd64" .
+CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "${REPO_ROOT}/release/rarefind-explorer-darwin-amd64" .
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "${REPO_ROOT}/release/rarefind-explorer-darwin-arm64" .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "${REPO_ROOT}/release/rarefind-explorer-windows-amd64.exe" .
 
 echo "==> Release artifacts built successfully:"
 ls -lh "${REPO_ROOT}/release"

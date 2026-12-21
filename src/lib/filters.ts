@@ -22,7 +22,7 @@ import {
   variantOverlapsIndexedIntervals,
 } from './roh';
 
-const LAST_FILTERS_STORAGE_KEY = 'variant_explorer_last_filters_v1';
+const LAST_FILTERS_STORAGE_KEY = 'rarefind_explorer_last_filters_v1';
 
 export function createDefaultSegregationConfig(): SegregationConfig {
   return {

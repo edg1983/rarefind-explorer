@@ -1,8 +1,8 @@
 {
-  "name": "variant_explorer",
+  "name": "rarefind-explorer",
   "private": true,
   "version": "1.0.0",
-  "description": "Client-side rare-disease variant explorer for cohort_analysis outputs with CVARENC1 decryption and GADO prioritization",
+  "description": "RAREFIND Explorer — Client-side rare-disease WGS pedigree variant explorer for rarefind-cli outputs with CVARENC1 decryption and GADO prioritization",
   "license": "MIT",
   "type": "module",
   "scripts": {

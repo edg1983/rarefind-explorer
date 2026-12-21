@@ -6,7 +6,7 @@ import { GeneratedFixtures, generateCohortFixtures } from '../unit/fixturesHelpe
 
 const RELEASE_BIN = path.resolve(
   path.dirname(new URL(import.meta.url).pathname),
-  '../../release/variant_explorer-linux-amd64'
+  '../../release/rarefind-explorer-linux-amd64'
 );
 
 async function startLauncher(): Promise<{ proc: ChildProcess; url: string }> {
@@ -42,7 +42,7 @@ async function startLauncher(): Promise<{ proc: ChildProcess; url: string }> {
   });
 }
 
-test.describe('Variant Explorer E2E against release/variant_explorer-linux-amd64', () => {
+test.describe('RAREFIND Explorer E2E against release/rarefind-explorer-linux-amd64', () => {
   let fixtures: GeneratedFixtures;
   let launcherProc: ChildProcess;
   let baseUrl: string;
@@ -127,7 +127,7 @@ test.describe('Variant Explorer E2E against release/variant_explorer-linux-amd64
     const downloadPromise = page.waitForEvent('download');
     await page.getByTestId('export-variants-csv').click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe('variant_explorer_variants.csv');
+    expect(download.suggestedFilename()).toBe('rarefind_explorer_variants.csv');
     const dlPath = await download.path();
     expect(dlPath).toBeTruthy();
     const csvContent = fs.readFileSync(dlPath!, 'utf8');

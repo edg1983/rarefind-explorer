@@ -1,6 +1,6 @@
 # Session Configuration & Custom Filter Presets
 
-Variant Explorer supports reusable **Custom Variant Filtering Presets** and a portable **Session Configuration JSON** that can be passed on the command line (`--config`) or loaded directly inside the web UI.
+RAREFIND Explorer supports reusable **Custom Variant Filtering Presets** and a portable **Session Configuration JSON** that can be passed on the command line (`--config`) or loaded directly inside the web UI.
 
 ## Creating Custom Presets in the UI
 
@@ -86,7 +86,7 @@ Variant Explorer supports reusable **Custom Variant Filtering Presets** and a po
 
 - **From CLI (Standalone Binary)**:
   ```bash
-  ./variant_explorer-darwin-arm64 --config ./my_session_config.json --data-dir ./cohort_out
+  ./rarefind-explorer-darwin-arm64 --config ./my_session_config.json --data-dir ./cohort_out
   ```
   The launcher validates the JSON at startup and exposes it read-only via `/api/config`; the UI applies it automatically on page load.
 - **From the UI**:

@@ -1098,7 +1098,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
             onClick={() =>
               triggerTextDownload(
                 exportFilterSettingsJson(filter),
-                'variant_explorer_filters.json',
+                'rarefind_explorer_filters.json',
                 'application/json'
               )
             }

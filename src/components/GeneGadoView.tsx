@@ -439,7 +439,7 @@ export const GeneGadoView: React.FC<GeneGadoViewProps> = ({
     ]);
     triggerTextDownload(
       serializeDelimitedTable(headers, rows, fmt),
-      `variant_explorer_genes.${fmt}`,
+      `rarefind_explorer_genes.${fmt}`,
       fmt === 'csv' ? 'text/csv' : 'text/tab-separated-values'
     );
   };

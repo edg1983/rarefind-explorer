@@ -4,7 +4,8 @@ set -euo pipefail
 source /etc/profile.d/modules.sh
 module load nodejs/22.17.0 go
 
-cd /ssu/gassu/GAU_tools/variant_explorer/variant_explorer
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${SCRIPT_DIR}/.."
 
 echo "=== 1. npm install ==="
 npm install

@@ -127,7 +127,7 @@ export const VariantTable: React.FC<VariantTableProps> = ({
             onClick={() =>
               triggerTextDownload(
                 serializeVariantsTable(sortedRows, 'csv', infoNames),
-                'variant_explorer_variants.csv',
+                'rarefind_explorer_variants.csv',
                 'text/csv;charset=utf-8'
               )
             }
@@ -141,7 +141,7 @@ export const VariantTable: React.FC<VariantTableProps> = ({
             onClick={() =>
               triggerTextDownload(
                 serializeVariantsTable(sortedRows, 'tsv', infoNames),
-                'variant_explorer_variants.tsv',
+                'rarefind_explorer_variants.tsv',
                 'text/tab-separated-values;charset=utf-8'
               )
             }

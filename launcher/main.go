@@ -364,8 +364,8 @@ func openBrowser(url string) error {
 func main() {
 	port := flag.Int("port", 0, "TCP port to bind on 127.0.0.1 (default 0 picks an ephemeral free port)")
 	noOpen := flag.Bool("no-open", false, "Do not open the web browser automatically")
-	dataDir := flag.String("data-dir", "", "Optional directory containing cohort_analysis .parquet/.enc/GADO files")
-	configPath := flag.String("config", "", "Optional path to Variant Explorer JSON session configuration file")
+	dataDir := flag.String("data-dir", "", "Optional directory containing rarefind-cli .parquet/.enc/GADO files")
+	configPath := flag.String("config", "", "Optional path to RAREFIND Explorer JSON session configuration file")
 	flag.Parse()
 
 	if *dataDir != "" {

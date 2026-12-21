@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "description": "RAREFIND Explorer — Client-side rare-disease WGS pedigree variant explorer for rarefind-cli outputs with CVARENC1 decryption and GADO prioritization",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",

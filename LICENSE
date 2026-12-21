@@ -1,21 +1,44 @@
-MIT License
+RAREFIND Non-Commercial Academic & Research License
 
 Copyright (c) 2026 Edoardo Giacopuzzi
+All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. GRANT OF NON-COMMERCIAL LICENSE
+Permission is hereby granted, free of charge, to any individual or non-profit
+academic, educational, or research institution (the "Licensee") obtaining a copy
+of this software and associated documentation files (the "Software"), to use,
+copy, modify, merge, publish, and distribute the Software solely for
+NON-COMMERCIAL academic, educational, or non-profit research purposes, subject
+to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+  (a) The above copyright notice, this license notice, and the disclaimer below
+      shall be included in all copies or substantial portions of the Software.
+  (b) Any modified versions must be clearly marked as modified and must remain
+      subject to the same non-commercial restrictions set forth in this License.
 
+2. RESTRICTION ON COMMERCIAL USE
+Commercial use of the Software, in whole or in part, is strictly prohibited
+without prior written permission and a separate commercial license agreement
+from the copyright holder. "Commercial use" includes, without limitation:
+  - Use by or on behalf of any for-profit company, commercial entity, or
+    commercial clinical/diagnostic laboratory;
+  - Incorporation of the Software or any derivative work into a commercial
+    product, software package, cloud service, or paid analytical pipeline;
+  - Sale, rental, lease, sublicensing, or distribution of the Software for
+    direct or indirect commercial advantage or monetary compensation.
+
+For commercial licensing inquiries, please contact the copyright holder.
+
+3. THIRD-PARTY DEPENDENCIES
+Third-party open-source libraries used by the Software remain subject to their
+respective permissive licenses (MIT, Apache-2.0, BSD, ISC, etc.).
+
+4. DISCLAIMER OF WARRANTY AND LIMITATION OF LIABILITY
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+FITNESS FOR A PARTICULAR PURPOSE, CLINICAL ACCURACY, AND NONINFRINGEMENT.
+THE SOFTWARE IS INTENDED FOR RESEARCH USE ONLY AND IS NOT A CERTIFIED MEDICAL
+DEVICE. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR
+OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE
+OR OTHER DEALINGS IN THE SOFTWARE.

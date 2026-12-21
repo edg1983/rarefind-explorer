@@ -1,6 +1,8 @@
 # rarefind-explorer
 
-**RAREFIND** (*Regulatory And Rare Exonic Family Inheritance & Novel Discovery*) — `rarefind-explorer` is a modern, permissively licensed (MIT) rare-disease WGS pedigree variant exploration web application and standalone cross-platform desktop launcher for analyzing outputs from **`rarefind-cli`**.
+**RAREFIND** (*Regulatory And Rare Exonic Family Inheritance & Novel Discovery*) — `rarefind-explorer` is a modern rare-disease WGS pedigree variant exploration web application and standalone cross-platform desktop launcher for analyzing outputs from **`rarefind-cli`**.
+
+Licensed for **non-commercial academic and research use only** (see [`LICENSE`](LICENSE)); commercial use requires a separate commercial license from the copyright holder. All third-party dependencies remain 100% permissively licensed (verified via `scripts/audit_licenses.mjs`).
 
 All Parquet parsing, `CVARENC1` decryption, filtering, ROH detection, compound-heterozygote pairing, GADO prioritization, charting, and exports execute **100% locally in the browser** with zero data uploaded to any external server.
 

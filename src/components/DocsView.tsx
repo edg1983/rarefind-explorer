@@ -147,14 +147,14 @@ const DOC_SECTIONS: DocSection[] = [
   {
     id: 'combinations-roh-export',
     category: 'Analysis & Export',
-    title: 'Combinations, ROH Regions, Saved Variants & Exports',
+    title: 'Combinations, ROH Regions, Candidate Variants & Exports',
     summary:
-      'Inspect Small+SV and Coding+Regulatory compound-het pairs, detect proband ROH blocks, bookmark findings, and export CSV/TSV/SVG/IGV XML.',
-    keywords: ['comphet', 'compound', 'combination', 'roh', 'bed', 'saved', 'bookmark', 'export', 'csv', 'tsv', 'igv'],
+      'Inspect Small+SV and Coding+Regulatory compound-het pairs, detect proband ROH blocks, curate Candidate/Causative findings across pedigrees, and export JSON/TSV/CSV/SVG/IGV XML.',
+    keywords: ['comphet', 'compound', 'combination', 'roh', 'bed', 'saved', 'candidate', 'causative', 'bookmark', 'export', 'import', 'csv', 'tsv', 'json', 'igv', 'reminder'],
     bullets: [
-      'Combinations & Comp-Het pairs maternal/paternal or multi-hit candidates per gene, highlighting Small+SV and Coding+Regulatory pairs.',
+      'Combinations & Comp-Het pairs maternal/paternal or multi-hit candidates per gene, highlighting Small+SV and Coding+Regulatory pairs, and lets you mark pairs as Candidate or Causative.',
       'ROH & Regions detects runs of homozygosity client-side and supports uploading external ROH BED (with AFFECTED_SHARED intersection) and Custom Target BED files.',
-      'Bookmark important variants with analyst notes in Saved Variants (persisted in localStorage) and export tables as CSV/TSV or charts as SVG.',
+      'Candidate Variants tracks single variants and compound-het combinations marked as Candidate or Causative across pedigrees, supports JSON/TSV export & import, and warns before closing the app if unsaved candidate changes exist.',
     ],
   },
 ];

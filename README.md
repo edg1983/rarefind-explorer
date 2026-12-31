@@ -26,7 +26,7 @@ All Parquet parsing, `CVARENC1` decryption, filtering, ROH detection, compound-h
     - **Single-table mode**: TSV/CSV upload with header auto-detection and user-configurable `Family ID`, `Hgnc`, `Ensg`, `Zscore`, and `Rank` column selectors.
     - Optional `hgnc_symbol_map.tsv` upload for symbol normalization, GADO Z-score histogram, Gene Detail panel, and IGV XML export.
   - **ClinVar P/LP Bypass**: Dedicated `.clinvar.parquet[.enc]` view highlighting `passed_configured_filters` (`Passed Filters` vs `Rescued / Filtered Out by Cohort Filters`).
-  - **Saved Variants**: Bookmark variants with editable notes persisted in `localStorage`, cross-case row highlighting, and CSV/TSV/JSON export/import.
+  - **Candidate & Causative Variants**: Mark single variants or compound-het combinations as **Candidate** or **Causative** per family with editable notes, review and filter across pedigrees in the dedicated **Candidate Variants** tab, export/import via JSON or TSV (plus CSV), and receive a close reminder when unsaved candidates are present.
 
 ---
 

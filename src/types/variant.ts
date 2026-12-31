@@ -373,8 +373,13 @@ export interface CombinationCondition {
   impact: 'any' | ImpactLevel;
 }
 
+export type CandidateClassification = 'candidate' | 'causative';
+export type CandidateEntryType = 'variant' | 'comphet';
+
 export interface SavedVariantEntry {
-  key: string; // `${family_id}::${variant_id}::${gene_symbol ?? ''}`
+  key: string; // `${family_id}::${variant_id}::${gene_symbol ?? ''}` or `${family_id}::comphet::${gene}::${v1}::${v2}`
+  entryType?: CandidateEntryType;
+  classification?: CandidateClassification;
   familyId: string;
   variantId: string;
   geneSymbol: string;
@@ -388,6 +393,12 @@ export interface SavedVariantEntry {
   inheritanceModels: string;
   clinvarSig: string | null;
   genotypesSummary: string;
+  // Optional compound-het partner fields when entryType === 'comphet'
+  partnerVariantId?: string;
+  partnerSourceType?: SourceType;
+  partnerLinkSource?: string;
+  partnerGenotypesSummary?: string;
+  pairType?: string;
   note: string;
   savedAt: string;
 }

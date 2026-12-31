@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  CandidateClassification,
   CombinationCondition,
+  CompHetPair,
   ImpactLevel,
   InheritanceModel,
   ProvenanceMode,
+  SavedVariantEntry,
   SourceType,
   VariantRow,
 } from '../types/variant';
+import { buildCompHetCandidateKey } from '../lib/candidates';
 import { extractCompHetPairs, findGeneCombinations } from '../lib/combinations';
 import { formatGenotypesSummary } from '../lib/genotypes';
 import { serializeCompHetPairs, triggerTextDownload } from '../lib/export';
@@ -15,12 +19,20 @@ interface CombinationExplorerProps {
   allCandidateRows: VariantRow[];
   filteredCandidateRows: VariantRow[];
   activeFamilyId: string;
+  savedVariants?: SavedVariantEntry[];
+  onSaveCompHetPair?: (
+    pair: CompHetPair,
+    classification: CandidateClassification,
+    note: string
+  ) => void;
 }
 
 export const CombinationExplorer: React.FC<CombinationExplorerProps> = ({
   allCandidateRows,
   filteredCandidateRows,
   activeFamilyId,
+  savedVariants = [],
+  onSaveCompHetPair,
 }) => {
   const [enforceGeneralFilterOnPairs, setEnforceGeneralFilterOnPairs] = useState(true);
   const [comphetImpactReq, setComphetImpactReq] = useState<'any' | ImpactLevel>('any');
@@ -29,6 +41,18 @@ export const CombinationExplorer: React.FC<CombinationExplorerProps> = ({
   const [pairsPageSize, setPairsPageSize] = useState(25);
   const [combosPage, setCombosPage] = useState(0);
   const [combosPageSize, setCombosPageSize] = useState(25);
+  const [markPairTarget, setMarkPairTarget] = useState<CompHetPair | null>(null);
+  const [markPairClassification, setMarkPairClassification] =
+    useState<CandidateClassification>('candidate');
+  const [markPairNote, setMarkPairNote] = useState('');
+
+  const savedCompHetByKey = useMemo(() => {
+    const map = new Map<string, SavedVariantEntry>();
+    for (const s of savedVariants) {
+      if (s.entryType === 'comphet') map.set(s.key, s);
+    }
+    return map;
+  }, [savedVariants]);
 
   const [conditions, setConditions] = useState<CombinationCondition[]>([
     {
@@ -180,40 +204,89 @@ export const CombinationExplorer: React.FC<CombinationExplorerProps> = ({
                     <th>Partner 1</th>
                     <th>Partner 2</th>
                     <th>Trans Genotypes</th>
+                    {onSaveCompHetPair && <th>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {pagedPairs.map((pair) => (
-                    <tr key={pair.id}>
-                      <td>{pair.familyId}</td>
-                      <td><strong>{pair.geneSymbol}</strong></td>
-                      <td>
-                        <span className="badge badge-model">{pair.pairType}</span>
-                        {pair.involvesClosest && <span className="badge badge-closest">Closest</span>}
-                        {pair.involvesControlled && (
-                          <span className="badge badge-controlled">Controlled</span>
+                  {pagedPairs.map((pair) => {
+                    const pairKey = buildCompHetCandidateKey(
+                      pair.familyId,
+                      pair.geneSymbol,
+                      pair.variant1.variant_id,
+                      pair.variant2.variant_id
+                    );
+                    const savedEntry = savedCompHetByKey.get(pairKey);
+                    const savedCls = savedEntry?.classification;
+                    return (
+                      <tr
+                        key={pair.id}
+                        className={
+                          savedCls === 'causative'
+                            ? 'row-causative'
+                            : savedCls === 'candidate'
+                            ? 'row-saved-current'
+                            : ''
+                        }
+                      >
+                        <td>{pair.familyId}</td>
+                        <td><strong>{pair.geneSymbol}</strong></td>
+                        <td>
+                          <span className="badge badge-model">{pair.pairType}</span>
+                          {pair.involvesClosest && <span className="badge badge-closest">Closest</span>}
+                          {pair.involvesControlled && (
+                            <span className="badge badge-controlled">Controlled</span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="mono-small">{pair.variant1.variant_id}</div>
+                          <div className="muted-small">
+                            {pair.variant1.link_source} · {pair.variant1.impact ?? '—'} ·{' '}
+                            {pair.variant1.consequence ?? '—'}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="mono-small">{pair.variant2.variant_id}</div>
+                          <div className="muted-small">
+                            {pair.variant2.link_source} · {pair.variant2.impact ?? '—'} ·{' '}
+                            {pair.variant2.consequence ?? '—'}
+                          </div>
+                        </td>
+                        <td className="mono-small">
+                          <div>P1: {formatGenotypesSummary(pair.variant1)}</div>
+                          <div>P2: {formatGenotypesSummary(pair.variant2)}</div>
+                        </td>
+                        {onSaveCompHetPair && (
+                          <td>
+                            <div className="btn-row-tight">
+                              {savedCls && (
+                                <span
+                                  className={`badge ${
+                                    savedCls === 'causative'
+                                      ? 'badge-causative'
+                                      : 'badge-candidate'
+                                  }`}
+                                >
+                                  {savedCls === 'causative' ? 'Causative' : 'Candidate'}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                className="btn-xs"
+                                data-testid={`mark-comphet-btn-${pair.geneSymbol}`}
+                                onClick={() => {
+                                  setMarkPairTarget(pair);
+                                  setMarkPairClassification(savedCls ?? 'candidate');
+                                  setMarkPairNote(savedEntry?.note ?? '');
+                                }}
+                              >
+                                {savedEntry ? 'Edit Mark' : 'Mark Pair'}
+                              </button>
+                            </div>
+                          </td>
                         )}
-                      </td>
-                      <td>
-                        <div className="mono-small">{pair.variant1.variant_id}</div>
-                        <div className="muted-small">
-                          {pair.variant1.link_source} · {pair.variant1.impact ?? '—'} ·{' '}
-                          {pair.variant1.consequence ?? '—'}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="mono-small">{pair.variant2.variant_id}</div>
-                        <div className="muted-small">
-                          {pair.variant2.link_source} · {pair.variant2.impact ?? '—'} ·{' '}
-                          {pair.variant2.consequence ?? '—'}
-                        </div>
-                      </td>
-                      <td className="mono-small">
-                        <div>P1: {formatGenotypesSummary(pair.variant1)}</div>
-                        <div>P2: {formatGenotypesSummary(pair.variant2)}</div>
-                      </td>
-                    </tr>
-                  ))}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -452,6 +525,83 @@ export const CombinationExplorer: React.FC<CombinationExplorerProps> = ({
           </>
         )}
       </div>
+
+      {markPairTarget && onSaveCompHetPair && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mark Compound-Het Pair"
+        >
+          <div className="modal-card">
+            <div className="modal-header">
+              <h3>
+                Mark Comp-Het Pair: {markPairTarget.geneSymbol} ({markPairTarget.familyId})
+              </h3>
+              <button type="button" className="btn-xs" onClick={() => setMarkPairTarget(null)}>
+                Close
+              </button>
+            </div>
+            <p className="muted-small">
+              P1: <code>{markPairTarget.variant1.variant_id}</code> + P2:{' '}
+              <code>{markPairTarget.variant2.variant_id}</code> ({markPairTarget.pairType})
+            </p>
+            <div className="filter-group">
+              <span className="group-label">
+                Classification for Family {markPairTarget.familyId}
+              </span>
+              <div className="radio-row">
+                <label>
+                  <input
+                    type="radio"
+                    name="comphetClassification"
+                    data-testid="comphet-radio-candidate"
+                    checked={markPairClassification === 'candidate'}
+                    onChange={() => setMarkPairClassification('candidate')}
+                  />
+                  Candidate
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="comphetClassification"
+                    data-testid="comphet-radio-causative"
+                    checked={markPairClassification === 'causative'}
+                    onChange={() => setMarkPairClassification('causative')}
+                  />
+                  Causative
+                </label>
+              </div>
+            </div>
+            <label htmlFor="comphet-note-input">Analyst Note</label>
+            <textarea
+              id="comphet-note-input"
+              data-testid="comphet-note-input"
+              rows={3}
+              value={markPairNote}
+              onChange={(e) => setMarkPairNote(e.target.value)}
+              placeholder="Optional curation note for this compound-het combination..."
+            />
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn-primary"
+                data-testid="confirm-comphet-mark-btn"
+                onClick={() => {
+                  onSaveCompHetPair(
+                    markPairTarget,
+                    markPairClassification,
+                    markPairNote.replace(/[\t\r\n]+/g, ' ').trim()
+                  );
+                  setMarkPairTarget(null);
+                }}
+              >
+                Save as {markPairClassification === 'causative' ? 'Causative' : 'Candidate'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

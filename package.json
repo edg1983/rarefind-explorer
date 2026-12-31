@@ -1,7 +1,7 @@
 {
   "name": "rarefind-explorer",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "RAREFIND Explorer — Client-side rare-disease WGS pedigree variant explorer for rarefind-cli outputs with CVARENC1 decryption and GADO prioritization",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",

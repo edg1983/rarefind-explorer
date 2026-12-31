@@ -616,6 +616,57 @@ textarea:focus-visible {
   color: #5b21b6;
 }
 
+.badge-causative {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+.badge-candidate {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+}
+
+.badge-comphet {
+  background: #fae8ff;
+  color: #86198f;
+  border: 1px solid #e879f9;
+}
+
+.row-causative {
+  background: #fef2f2;
+}
+
+.status-select-causative {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #f87171;
+  font-weight: 600;
+}
+
+.status-select-candidate {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+  font-weight: 600;
+}
+
+.unsaved-pill {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.unsaved-pill:hover {
+  background: #fde68a;
+}
+
 .variant-explorer-main {
   display: flex;
   flex-direction: column;

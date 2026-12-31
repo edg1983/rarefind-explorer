@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AfFieldConfig,
   BedInterval,
+  CandidateClassification,
+  CompHetPair,
   ConsequenceGroupingConfig,
   CustomFilterPreset,
   FilterState,
@@ -14,6 +16,11 @@ import {
   SavedVariantEntry,
   VariantRow,
 } from './types/variant';
+import {
+  createCompHetCandidateEntry,
+  createVariantCandidateEntry,
+  normalizeCandidateEntry,
+} from './lib/candidates';
 import {
   loadAfConfigFromStorage,
   loadCustomPresetsFromStorage,
@@ -42,7 +49,6 @@ import {
   loadLastFiltersFromStorage,
   saveLastFiltersToStorage,
 } from './lib/filters';
-import { formatGenotypesSummary } from './lib/genotypes';
 import {
   computeAffectedSharedRohIntervals,
   DEFAULT_ROH_PARAMS,
@@ -82,7 +88,7 @@ const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'funnel', label: 'Filter Explorer' },
   { id: 'genes', label: 'Genes & GADO' },
   { id: 'clinvar', label: 'ClinVar P/LP' },
-  { id: 'saved', label: 'Saved Variants' },
+  { id: 'saved', label: 'Candidate Variants' },
   { id: 'docs', label: 'Docs' },
 ];
 
@@ -110,11 +116,17 @@ export const App: React.FC = () => {
   const [savedVariants, setSavedVariants] = useState<SavedVariantEntry[]>(() => {
     try {
       const raw = localStorage.getItem(SAVED_VARIANTS_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as SavedVariantEntry[]) : [];
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .map((item) => normalizeCandidateEntry(item as Partial<SavedVariantEntry>))
+        .filter((e): e is SavedVariantEntry => e !== null);
     } catch {
       return [];
     }
   });
+  const [hasUnsavedCandidates, setHasUnsavedCandidates] = useState(false);
 
   useEffect(() => {
     try {
@@ -123,6 +135,20 @@ export const App: React.FC = () => {
       // ignore storage errors
     }
   }, [savedVariants]);
+
+  // Warn user before closing/reloading if unsaved candidate/causative entries exist
+  useEffect(() => {
+    if (!hasUnsavedCandidates || savedVariants.length === 0) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      const message =
+        'You have unsaved candidate/causative variants. Please export them to JSON or TSV before closing.';
+      e.preventDefault();
+      e.returnValue = message;
+      return message;
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedCandidates, savedVariants.length]);
 
   const applyParsedSessionConfig = (parsed: ParsedSessionConfig, sourceLabel: string) => {
     setAfConfig(parsed.af);
@@ -423,28 +449,9 @@ export const App: React.FC = () => {
     [activeTab, scopedCandidateRows, filter, filterCtx]
   );
 
-  const handleSaveVariant = (row: VariantRow, note: string) => {
-    const key = `${row.family_id}::${row.variant_id}::${row.gene_symbol ?? ''}`;
-    const entry: SavedVariantEntry = {
-      key,
-      familyId: row.family_id,
-      variantId: row.variant_id,
-      geneSymbol: row.gene_symbol ?? '',
-      chrom: row.chrom,
-      pos: row.pos,
-      end: row.end,
-      ref: row.ref_allele,
-      alt: row.alt_allele,
-      sourceType: row.source_type,
-      linkSource: row.link_source,
-      inheritanceModels: row.inheritance_models,
-      clinvarSig: row.clinvar_sig,
-      genotypesSummary: formatGenotypesSummary(row),
-      note,
-      savedAt: new Date().toISOString(),
-    };
+  const upsertCandidateEntry = (entry: SavedVariantEntry) => {
     setSavedVariants((prev) => {
-      const idx = prev.findIndex((x) => x.key === key);
+      const idx = prev.findIndex((x) => x.key === entry.key);
       if (idx >= 0) {
         const copy = [...prev];
         copy[idx] = entry;
@@ -452,6 +459,23 @@ export const App: React.FC = () => {
       }
       return [entry, ...prev];
     });
+    setHasUnsavedCandidates(true);
+  };
+
+  const handleSaveVariant = (
+    row: VariantRow,
+    note: string,
+    classification: CandidateClassification = 'candidate'
+  ) => {
+    upsertCandidateEntry(createVariantCandidateEntry(row, classification, note));
+  };
+
+  const handleSaveCompHetPair = (
+    pair: CompHetPair,
+    classification: CandidateClassification = 'candidate',
+    note = ''
+  ) => {
+    upsertCandidateEntry(createCompHetCandidateEntry(pair, classification, note));
   };
 
   const hasSubtleCrypto = Boolean(globalThis.crypto?.subtle);
@@ -485,6 +509,17 @@ export const App: React.FC = () => {
             {familyIds.length} fam · {filteredCandidateRows.length}/{allCandidateRows.length} cand ·{' '}
             {allClinvarRows.length} ClinVar
           </span>
+          {hasUnsavedCandidates && savedVariants.length > 0 && (
+            <button
+              type="button"
+              className="unsaved-pill"
+              data-testid="header-unsaved-candidates-btn"
+              title="Click to review and export unsaved candidate/causative variants"
+              onClick={() => setActiveTab('saved')}
+            >
+              Unsaved candidates ({savedVariants.length}) — Export
+            </button>
+          )}
         </div>
       </header>
 
@@ -528,7 +563,10 @@ export const App: React.FC = () => {
                 <span className="tab-count">{allClinvarRows.length}</span>
               )}
               {tab.id === 'saved' && savedVariants.length > 0 && (
-                <span className="tab-count">{savedVariants.length}</span>
+                <span className="tab-count">
+                  {savedVariants.length}
+                  {hasUnsavedCandidates ? ' •' : ''}
+                </span>
               )}
             </button>
           ))}
@@ -601,6 +639,8 @@ export const App: React.FC = () => {
               allCandidateRows={allCandidateRows}
               filteredCandidateRows={filteredCandidateRows}
               activeFamilyId={filter.familyId}
+              savedVariants={savedVariants}
+              onSaveCompHetPair={handleSaveCompHetPair}
             />
           )}
 
@@ -659,24 +699,38 @@ export const App: React.FC = () => {
             <SavedVariantsView
               savedVariants={savedVariants}
               activeFamilyId={filter.familyId}
-              onUpdateNote={(key, note) =>
+              hasUnsavedChanges={hasUnsavedCandidates}
+              onUpdateNote={(key, note) => {
                 setSavedVariants((prev) =>
                   prev.map((e) => (e.key === key ? { ...e, note } : e))
-                )
-              }
-              onRemoveEntry={(key) =>
-                setSavedVariants((prev) => prev.filter((e) => e.key !== key))
-              }
-              onClearAll={() => setSavedVariants([])}
-              onImportEntries={(entries) =>
+                );
+                setHasUnsavedCandidates(true);
+              }}
+              onUpdateClassification={(key, classification) => {
+                setSavedVariants((prev) =>
+                  prev.map((e) => (e.key === key ? { ...e, classification } : e))
+                );
+                setHasUnsavedCandidates(true);
+              }}
+              onRemoveEntry={(key) => {
+                setSavedVariants((prev) => prev.filter((e) => e.key !== key));
+                setHasUnsavedCandidates(true);
+              }}
+              onClearAll={() => {
+                setSavedVariants([]);
+                setHasUnsavedCandidates(false);
+              }}
+              onImportEntries={(entries) => {
                 setSavedVariants((prev) => {
                   const map = new Map(prev.map((x) => [x.key, x]));
                   entries.forEach((e) => {
                     if (e.key) map.set(e.key, e);
                   });
                   return [...map.values()];
-                })
-              }
+                });
+                setHasUnsavedCandidates(false);
+              }}
+              onMarkExported={() => setHasUnsavedCandidates(false)}
             />
           )}
 

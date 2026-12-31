@@ -1,5 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { GadoTableData, InfoColumnMeta, SavedVariantEntry, VariantRow } from '../types/variant';
+import {
+  CandidateClassification,
+  GadoTableData,
+  InfoColumnMeta,
+  SavedVariantEntry,
+  VariantRow,
+} from '../types/variant';
+import { buildVariantCandidateKey } from '../lib/candidates';
 import { chromSortRank, formatGenotypesSummary } from '../lib/genotypes';
 import { formatGadoZscore, matchGadoForRow } from '../lib/gado';
 import { buildIgvSessionXml, serializeVariantsTable, triggerTextDownload } from '../lib/export';
@@ -13,7 +20,11 @@ interface VariantTableProps {
   infoColumns: InfoColumnMeta[];
   gadoData: GadoTableData | null;
   savedVariants: SavedVariantEntry[];
-  onSaveVariant: (row: VariantRow, note: string) => void;
+  onSaveVariant: (
+    row: VariantRow,
+    note: string,
+    classification?: CandidateClassification
+  ) => void;
   onSelectGene?: (geneSymbol: string) => void;
 }
 
@@ -34,22 +45,45 @@ export const VariantTable: React.FC<VariantTableProps> = ({
   const [selectedRow, setSelectedRow] = useState<VariantRow | null>(null);
   const [bookmarkTarget, setBookmarkTarget] = useState<VariantRow | null>(null);
   const [bookmarkNote, setBookmarkNote] = useState('');
+  const [bookmarkClassification, setBookmarkClassification] =
+    useState<CandidateClassification>('candidate');
 
   useEffect(() => {
     setPage(0);
   }, [rows]);
 
-  const savedKeysCurrent = useMemo(() => {
-    const map = new Map<string, string>();
+  const savedEntriesByKey = useMemo(() => {
+    const map = new Map<string, SavedVariantEntry>();
     for (const s of savedVariants) {
-      map.set(`${s.familyId}::${s.variantId}`, s.familyId);
+      if ((s.entryType ?? 'variant') === 'variant') {
+        map.set(s.key, s);
+      }
+    }
+    return map;
+  }, [savedVariants]);
+
+  const savedKeysCurrent = useMemo(() => {
+    const map = new Map<string, CandidateClassification>();
+    for (const s of savedVariants) {
+      const cls = s.classification ?? 'candidate';
+      const k1 = `${s.familyId}::${s.variantId}`;
+      const existing1 = map.get(k1);
+      if (!existing1 || cls === 'causative') map.set(k1, cls);
+      if (s.partnerVariantId) {
+        const k2 = `${s.familyId}::${s.partnerVariantId}`;
+        const existing2 = map.get(k2);
+        if (!existing2 || cls === 'causative') map.set(k2, cls);
+      }
     }
     return map;
   }, [savedVariants]);
 
   const savedByVariantId = useMemo(() => {
     const set = new Set<string>();
-    for (const s of savedVariants) set.add(s.variantId);
+    for (const s of savedVariants) {
+      set.add(s.variantId);
+      if (s.partnerVariantId) set.add(s.partnerVariantId);
+    }
     return set;
   }, [savedVariants]);
 
@@ -203,13 +237,20 @@ export const VariantTable: React.FC<VariantTableProps> = ({
               <tbody>
                 {pageRows.map((row) => {
                   const gado = matchGadoForRow(row, gadoData);
-                  const isSavedHere = savedKeysCurrent.has(`${row.family_id}::${row.variant_id}`);
+                  const savedClsHere = savedKeysCurrent.get(`${row.family_id}::${row.variant_id}`);
+                  const isSavedHere = Boolean(savedClsHere);
                   const isSavedOther = !isSavedHere && savedByVariantId.has(row.variant_id);
-                  const rowCls = isSavedHere
-                    ? 'row-saved-current'
-                    : isSavedOther
-                    ? 'row-saved-other'
-                    : '';
+                  const existingEntry = savedEntriesByKey.get(
+                    buildVariantCandidateKey(row.family_id, row.variant_id, row.gene_symbol)
+                  );
+                  const rowCls =
+                    savedClsHere === 'causative'
+                      ? 'row-causative'
+                      : isSavedHere
+                      ? 'row-saved-current'
+                      : isSavedOther
+                      ? 'row-saved-other'
+                      : '';
 
                   return (
                     <tr key={row.rowKey} className={rowCls} data-testid="variant-row">
@@ -311,6 +352,16 @@ export const VariantTable: React.FC<VariantTableProps> = ({
                       <td>{row.clinvar_sig ?? '—'}</td>
                       <td>
                         <div className="btn-row-tight">
+                          {savedClsHere && (
+                            <span
+                              className={`badge ${
+                                savedClsHere === 'causative' ? 'badge-causative' : 'badge-candidate'
+                              }`}
+                              data-testid={`variant-status-badge-${row.variant_id}`}
+                            >
+                              {savedClsHere === 'causative' ? 'Causative' : 'Candidate'}
+                            </span>
+                          )}
                           <button
                             type="button"
                             className="btn-xs"
@@ -321,12 +372,16 @@ export const VariantTable: React.FC<VariantTableProps> = ({
                           <button
                             type="button"
                             className="btn-xs"
+                            data-testid={`mark-variant-btn-${row.variant_id}`}
                             onClick={() => {
                               setBookmarkTarget(row);
-                              setBookmarkNote('');
+                              setBookmarkClassification(
+                                existingEntry?.classification ?? 'candidate'
+                              );
+                              setBookmarkNote(existingEntry?.note ?? '');
                             }}
                           >
-                            Save
+                            {existingEntry ? 'Edit Mark' : 'Mark'}
                           </button>
                         </div>
                       </td>
@@ -466,13 +521,23 @@ export const VariantTable: React.FC<VariantTableProps> = ({
               </button>
               <button
                 type="button"
-                className="btn-primary"
+                className="btn-secondary"
                 onClick={() => {
-                  onSaveVariant(selectedRow, formatGenotypesSummary(selectedRow));
+                  onSaveVariant(selectedRow, formatGenotypesSummary(selectedRow), 'candidate');
                   setSelectedRow(null);
                 }}
               >
-                Bookmark Variant
+                Mark Candidate
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  onSaveVariant(selectedRow, formatGenotypesSummary(selectedRow), 'causative');
+                  setSelectedRow(null);
+                }}
+              >
+                Mark Causative
               </button>
             </div>
           </div>
@@ -484,18 +549,46 @@ export const VariantTable: React.FC<VariantTableProps> = ({
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Save Variant Note"
+          aria-label="Mark Variant as Candidate or Causative"
         >
           <div className="modal-card">
             <div className="modal-header">
-              <h3>Save Variant: {bookmarkTarget.variant_id}</h3>
+              <h3>
+                Mark Variant: {bookmarkTarget.variant_id} ({bookmarkTarget.family_id})
+              </h3>
               <button type="button" className="btn-xs" onClick={() => setBookmarkTarget(null)}>
                 Close
               </button>
             </div>
+            <div className="filter-group">
+              <span className="group-label">Classification for Family {bookmarkTarget.family_id}</span>
+              <div className="radio-row">
+                <label>
+                  <input
+                    type="radio"
+                    name="variantClassification"
+                    data-testid="mark-radio-candidate"
+                    checked={bookmarkClassification === 'candidate'}
+                    onChange={() => setBookmarkClassification('candidate')}
+                  />
+                  Candidate
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="variantClassification"
+                    data-testid="mark-radio-causative"
+                    checked={bookmarkClassification === 'causative'}
+                    onChange={() => setBookmarkClassification('causative')}
+                  />
+                  Causative
+                </label>
+              </div>
+            </div>
             <label htmlFor="bookmark-note-input">Analyst Note</label>
             <textarea
               id="bookmark-note-input"
+              data-testid="mark-note-input"
               rows={3}
               value={bookmarkNote}
               onChange={(e) => setBookmarkNote(e.target.value)}
@@ -505,12 +598,17 @@ export const VariantTable: React.FC<VariantTableProps> = ({
               <button
                 type="button"
                 className="btn-primary"
+                data-testid="confirm-mark-btn"
                 onClick={() => {
-                  onSaveVariant(bookmarkTarget, bookmarkNote.replace(/,/g, ';'));
+                  onSaveVariant(
+                    bookmarkTarget,
+                    bookmarkNote.replace(/[\t\r\n]+/g, ' ').trim(),
+                    bookmarkClassification
+                  );
                   setBookmarkTarget(null);
                 }}
               >
-                Confirm Save
+                Save as {bookmarkClassification === 'causative' ? 'Causative' : 'Candidate'}
               </button>
             </div>
           </div>
